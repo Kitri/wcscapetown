@@ -7,41 +7,17 @@
 //   KRISTEN_PRIVATES_REPLY_TO default "hello@wcscapetown.co.za"
 //   NEXT_PUBLIC_BASE_URL    used for the "manage your booking" link
 
-import { logError, logInfo } from "@/lib/blobLogger";
+import { logError } from "@/lib/blobLogger";
+import { DEFAULT_FROM, DEFAULT_REPLY_TO, escapeHtml, sendEmail, siteUrl } from "./email";
 import { Derived, Entry, bookingRowsForCode, derive, getRateInfo, loadEntries, locationFor } from "./kristenPrivates";
 import { dayLabels, formatRand, sortSlotIds, zarFor } from "@/lib/kristenPrivates/shared";
 
-const FROM = process.env.KRISTEN_PRIVATES_FROM ?? "WCS Cape Town <bookings@wcscapetown.co.za>";
-const REPLY_TO = process.env.KRISTEN_PRIVATES_REPLY_TO ?? "hello@wcscapetown.co.za";
+const FROM = process.env.KRISTEN_PRIVATES_FROM ?? DEFAULT_FROM;
+const REPLY_TO = process.env.KRISTEN_PRIVATES_REPLY_TO ?? DEFAULT_REPLY_TO;
 const ACCENT = "#1C8AD1";
+const esc = escapeHtml;
 
 export type BookingEmailKind = "confirmed" | "updated" | "cancelled";
-
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-}
-
-async function send(to: string, subject: string, html: string, text: string): Promise<boolean> {
-  const key = process.env.RESEND_API_KEY;
-  if (!key) return false;
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: FROM, to: [to], reply_to: REPLY_TO, subject, html, text }),
-    });
-    if (!res.ok) {
-      const body = await res.text();
-      logError("kristen_privates_email", "Resend rejected email", { status: res.status, body: body.slice(0, 500) }).catch(console.error);
-      return false;
-    }
-    logInfo("kristen_privates_email", "Email sent", { subject }).catch(console.error);
-    return true;
-  } catch (err) {
-    logError("kristen_privates_email", "Email send failed", {}, err instanceof Error ? err : new Error(String(err))).catch(console.error);
-    return false;
-  }
-}
 
 /**
  * Emails the student the current state of their booking.
@@ -60,7 +36,7 @@ export async function sendBookingEmail(code: string, kind: BookingEmailKind, cha
     const rate = await getRateInfo(d.config);
     if (kind === "updated" && active.length === 0) kind = "cancelled";
     const { subject, html, text } = render(kind, code, contact, active, d, changes, rate);
-    return await send(contact.email, subject, html, text);
+    return await sendEmail({ to: contact.email, subject, html, text, from: FROM, replyTo: REPLY_TO, source: "kristen_privates_email" });
   } catch (err) {
     logError("kristen_privates_email", "Building email failed", { code }, err instanceof Error ? err : new Error(String(err))).catch(console.error);
     return false;
@@ -76,7 +52,7 @@ function render(
   changes: string[],
   rate: Awaited<ReturnType<typeof getRateInfo>>
 ) {
-  const base = (process.env.NEXT_PUBLIC_BASE_URL ?? "https://wcscapetown.co.za").replace(/\/$/, "");
+  const base = siteUrl();
   const manageUrl = `${base}/kristen-privates/manage?code=${encodeURIComponent(code)}`;
   const name = contact.firstName || "there";
 

@@ -14,3 +14,13 @@ export const KRISTEN_INTENSIVE_RANGE = `'${KRISTEN_INTENSIVE_SHEET_TAB}'!A:I`;
 export const KRISTEN_INTENSIVE_PRICE_CENTS = 25000; // R250
 
 export const KRISTEN_INTENSIVE_YOCO_SOURCE = "kristen_intensive";
+
+// Event details used in the confirmation email (keep in step with app/kristen-intensive/page.tsx).
+export const KRISTEN_INTENSIVE_DETAILS = {
+  title: "Kristen Wallace Intensive",
+  date: "Wednesday, 16 December 2026",
+  time: "15:00 – 17:00",
+  venue: "Pinelands North Primary School, Cape Town (where we hold our Thursday practice)",
+  price: "R250",
+  bring: ["Dance shoes", "Comfortable clothes you can move in", "Water (it's mid-December!)"],
+};

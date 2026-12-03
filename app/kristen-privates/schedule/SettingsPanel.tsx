@@ -31,10 +31,12 @@ function nextDate(dateKey: string): string {
 
 export default function SettingsPanel({
   config,
+  role,
   onSaved,
   onError,
 }: {
   config: PrivatesConfig;
+  role: 'kristen' | 'admin';
   onSaved: (schedule: unknown) => void;
   onError: (msg: string) => void;
 }) {
@@ -275,6 +277,8 @@ export default function SettingsPanel({
         </p>
       </Section>
 
+      {role === 'admin' && <TestEmail open={open} setOpen={setOpen} />}
+
       {dirty && (
         <div className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-text-dark/10 shadow-[0_-8px_24px_rgba(0,0,0,0.08)]">
           <div className="max-w-[900px] mx-auto px-[5%] py-3 flex items-center justify-between gap-3">
@@ -339,5 +343,48 @@ function Section({
       </button>
       {isOpen && <div className="px-5 pb-5">{children}</div>}
     </section>
+  );
+}
+
+function TestEmail({ open, setOpen }: { open: string | null; setOpen: (v: string | null) => void }) {
+  const [to, setTo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; error?: string } | null>(null);
+  const send = async () => {
+    setBusy(true);
+    setResult(null);
+    try {
+      const res = await fetch('/api/kristen-privates/schedule/test-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to }),
+      });
+      setResult(await res.json());
+    } catch {
+      setResult({ ok: false, error: 'Couldn’t reach the site.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section id="test-email" title="Test email (admin only)" summary="Send a sample intensive confirmation" open={open} setOpen={setOpen}>
+      <div className="flex gap-2">
+        <input type="email" className={input} value={to} placeholder="you@example.com" onChange={(e) => setTo(e.target.value)} />
+        <button
+          type="button"
+          onClick={send}
+          disabled={busy || !to}
+          className="shrink-0 text-sm px-4 rounded-lg font-semibold text-white disabled:opacity-60"
+          style={{ backgroundColor: ACCENT }}
+        >
+          {busy ? <Spinner /> : 'Send'}
+        </button>
+      </div>
+      {result && (
+        <p className={`text-sm mt-2 ${result.ok ? 'text-green-700' : 'text-red-600'}`}>
+          {result.ok ? '✓ Sent. Check your inbox (and the Resend logs).' : result.error}
+        </p>
+      )}
+    </Section>
   );
 }

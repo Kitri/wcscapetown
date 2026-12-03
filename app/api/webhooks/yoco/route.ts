@@ -18,6 +18,7 @@ import {
   KRISTEN_INTENSIVE_RANGE,
   KRISTEN_INTENSIVE_YOCO_SOURCE,
 } from '@/lib/server/kristenIntensiveConfig';
+import { sendIntensiveConfirmation } from '@/lib/server/kristenIntensiveEmail';
 import {
   type AddOnPassType,
   type AddOnRegistrationType,
@@ -200,22 +201,30 @@ async function updateSwingStrongPaymentStatus(orderId: string, status: string, p
 
 // Kristen intensive sheet helper
 // Sheet columns: A=Timestamp B=Email C=First Name D=Surname E=Role F=Level G=OrderID H=Status I=payment_id
-async function updateKristenIntensivePaymentStatus(orderId: string, status: string, paymentId?: string): Promise<void> {
+// Returns the registration so the caller can email a confirmation the first time it's marked paid.
+async function updateKristenIntensivePaymentStatus(
+  orderId: string,
+  status: string,
+  paymentId?: string
+): Promise<{ email: string; firstName: string; previousStatus: string } | null> {
   try {
     const rows = await getSheetValues(KRISTEN_INTENSIVE_SHEET_ID, KRISTEN_INTENSIVE_RANGE);
     const rowIndex = rows.findIndex((row) => row[6] === orderId); // column G (index 6) = OrderID
     if (rowIndex === -1) {
       console.warn('Kristen intensive order not found in sheet:', orderId);
-      return;
+      return null;
     }
+    const row = rows[rowIndex];
     const sheetRowNumber = rowIndex + 1;
     await updateSheetValues(
       KRISTEN_INTENSIVE_SHEET_ID,
       `'${KRISTEN_INTENSIVE_SHEET_TAB}'!H${sheetRowNumber}:I${sheetRowNumber}`,
       [[status, paymentId ?? '']]
     );
+    return { email: row[1] ?? '', firstName: row[2] ?? '', previousStatus: (row[7] ?? '').toLowerCase() };
   } catch (err) {
     console.error('Failed to update Kristen intensive sheet status:', err);
+    return null;
   }
 }
 
@@ -265,7 +274,11 @@ async function handleEvent(event: YocoEvent) {
         const checkoutId = event.payload.metadata?.checkoutId;
 
         if (orderId) {
-          await updateKristenIntensivePaymentStatus(orderId, 'paid', paymentId);
+          const reg = await updateKristenIntensivePaymentStatus(orderId, 'paid', paymentId);
+          // Only email the first time this order is marked paid (Yoco can retry webhooks).
+          if (reg && reg.previousStatus !== 'paid') {
+            await sendIntensiveConfirmation({ email: reg.email, firstName: reg.firstName, orderRef: orderId });
+          }
         }
         if (checkoutId && paymentId) {
           await updateYocoPaymentId(checkoutId, paymentId, event.payload.amount, event.payload.createdDate || null);

@@ -29,6 +29,7 @@ function SuccessContent() {
           <p className="text-text-dark/70 mb-6">
             Payment confirmed for the <strong>Kristen Wallace Intensive</strong> on 16 December 2026. R250 paid.
           </p>
+          <p className="text-sm text-text-dark/60 -mt-4 mb-6">A confirmation email is on its way.</p>
 
           <div className="bg-cloud-dancer rounded-lg p-4 mb-6">
             <p className="text-sm text-text-dark/60 mb-1">Order reference</p>
