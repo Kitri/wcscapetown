@@ -6,14 +6,15 @@ import {
   loadEntries,
   parseContact,
   parseSlotIds,
+  bookedIds,
+  planFor,
   setStatus,
-  stateInputs,
 } from "@/lib/server/kristenPrivates";
 import { logError, logInfo } from "@/lib/blobLogger";
 import {
   MAX_SLOTS_PER_BOOKING,
-  SLOT_BY_ID,
   findUnbookable,
+  parseLessonId,
   slotLabel,
   sortSlotIds,
 } from "@/lib/kristenPrivates/shared";
@@ -37,8 +38,7 @@ export async function POST(request: Request) {
   try {
     const entries = await loadEntries();
     const d = derive(entries);
-    const inputs = stateInputs(d);
-    const bad = findUnbookable(slots, inputs.booked, inputs.manualBreaks, inputs.released);
+    const bad = findUnbookable(slots, bookedIds(d), planFor(d).lessons, d.released, d.config.maxConsecutive);
     if (bad.length) {
       return NextResponse.json(
         { error: `Sorry, ${bad.map(slotLabel).join(" and ")} ${bad.length > 1 ? "are" : "is"} no longer available.`, unavailable: bad },
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
     const code = generateCode(new Set(entries.map((e) => e.code)));
     await appendRows(
       slots.map((id) => {
-        const s = SLOT_BY_ID.get(id)!;
+        const s = parseLessonId(id)!;
         return { code, type: "booking" as const, dateKey: s.dateKey, start: s.start, end: s.end, ...contact };
       })
     );

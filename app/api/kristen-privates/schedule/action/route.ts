@@ -3,24 +3,37 @@ import {
   appendRows,
   buildSchedule,
   derive,
-  isScheduleAuthed,
+  getScheduleRole,
   loadEntries,
+  moveNote,
+  planFor,
   setLocation,
+  setNotes,
   setStatus,
+  setTimes,
 } from "@/lib/server/kristenPrivates";
-import { DAY_BY_KEY, SLOT_BY_ID } from "@/lib/kristenPrivates/shared";
+import {
+  DEFAULT_BREAK_MINUTES,
+  MIN_BREAK_MINUTES,
+  maxBreakEnd,
+  toHHMM,
+} from "@/lib/kristenPrivates/shared";
 
 export const dynamic = "force-dynamic";
 
 type Body = {
   action?: string;
-  slotId?: string;
+  slotId?: string; // a lesson id, e.g. 2026-12-15_13:00
+  targetId?: string; // lesson id to move to
+  breakKey?: string; // row number of a break
+  minutes?: number;
   dateKey?: string;
   location?: string;
 };
 
 export async function POST(request: Request) {
-  if (!(await isScheduleAuthed())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const role = await getScheduleRole();
+  if (!role) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   let body: Body;
   try {
@@ -32,53 +45,88 @@ export async function POST(request: Request) {
   try {
     const entries = await loadEntries();
     const d = derive(entries);
-    const slot = body.slotId ? SLOT_BY_ID.get(body.slotId) : undefined;
-    const allActive = (type: string, id: string) =>
-      entries.filter((e) => e.type === type && e.status === "active" && e.slotId === id);
+    const { items, lessons } = planFor(d);
+    const lesson = body.slotId ? lessons.find((l) => l.id === body.slotId) : undefined;
+    const brk = body.breakKey ? d.breaks.find((e) => String(e.rowNumber) === body.breakKey) : undefined;
+    const activeOpenRows = (id: string) =>
+      entries.filter((e) => e.type === "open" && e.status === "active" && e.slotId === id);
+
+    const breakEndFor = (dateKey: string, startMinutes: number, minutes: number) => {
+      const m = Math.round(Number(minutes));
+      if (!Number.isFinite(m) || m < MIN_BREAK_MINUTES) return { error: `Breaks need to be at least ${MIN_BREAK_MINUTES} minutes.` };
+      const limit = maxBreakEnd(d.config, items, dateKey, startMinutes);
+      if (startMinutes + m > limit) {
+        const next = items.find((it) => it.dateKey === dateKey && it.startMinutes === limit);
+        const who = next?.kind === "lesson" ? d.bookings.get(next.id) : undefined;
+        return {
+          error: who
+            ? `That would run into ${who.firstName}'s lesson at ${toHHMM(limit)}. Move that lesson first, or keep the break to ${limit - startMinutes} min.`
+            : `The longest this break can be is ${limit - startMinutes} min.`,
+        };
+      }
+      return { end: toHHMM(startMinutes + m) };
+    };
 
     switch (body.action) {
-      case "mark-break": {
-        if (!slot) return bad("Unknown slot.");
-        if (d.bookings.has(slot.id)) return bad("That slot is booked. Cancel the lesson first.");
-        await Promise.all(allActive("open", slot.id).map((e) => setStatus(e.rowNumber, "cancelled")));
-        if (!d.manualBreaks.has(slot.id)) {
-          await appendRows([{ code: "BREAK", type: "break", dateKey: slot.dateKey, start: slot.start, end: slot.end }]);
-        }
+      case "make-break": {
+        // Turn an open (or auto-break) lesson slot into one of Kristen's breaks.
+        if (!lesson || lesson.booked) return bad("Pick an open slot.");
+        const r = breakEndFor(lesson.dateKey, lesson.startMinutes, Number(body.minutes ?? DEFAULT_BREAK_MINUTES));
+        if ("error" in r) return bad(r.error!);
+        await Promise.all(activeOpenRows(lesson.id).map((e) => setStatus(e.rowNumber, "cancelled")));
+        await appendRows([{ code: "BREAK", type: "break", dateKey: lesson.dateKey, start: lesson.start, end: r.end, notes: `by ${role}` }]);
+        break;
+      }
+      case "set-break-length": {
+        if (!brk) return bad("That break no longer exists. Refresh and try again.");
+        const start = items.find((it) => it.kind === "break" && it.key === body.breakKey)!;
+        const r = breakEndFor(brk.dateKey, start.startMinutes, Number(body.minutes));
+        if ("error" in r) return bad(r.error!);
+        await setTimes(brk.rowNumber, brk.dateKey, brk.start, r.end!);
+        break;
+      }
+      case "remove-break": {
+        if (!brk) return bad("That break no longer exists. Refresh and try again.");
+        await setStatus(brk.rowNumber, "cancelled");
         break;
       }
       case "release": {
-        // Releases a break: removes Kristen's own break, or overrides an automatic one.
-        if (!slot) return bad("Unknown slot.");
-        const manual = allActive("break", slot.id);
-        if (manual.length) {
-          await Promise.all(manual.map((e) => setStatus(e.rowNumber, "cancelled")));
-        } else if (!d.released.has(slot.id)) {
-          await appendRows([{ code: "RELEASE", type: "open", dateKey: slot.dateKey, start: slot.start, end: slot.end }]);
+        // Make an automatic break bookable.
+        if (!lesson) return bad("Unknown slot.");
+        if (!d.released.has(lesson.id)) {
+          await appendRows([{ code: "RELEASE", type: "open", dateKey: lesson.dateKey, start: lesson.start, end: lesson.end, notes: `by ${role}` }]);
         }
         break;
       }
       case "unrelease": {
-        if (!slot) return bad("Unknown slot.");
-        await Promise.all(allActive("open", slot.id).map((e) => setStatus(e.rowNumber, "cancelled")));
+        if (!lesson) return bad("Unknown slot.");
+        await Promise.all(activeOpenRows(lesson.id).map((e) => setStatus(e.rowNumber, "cancelled")));
         break;
       }
       case "cancel-lesson": {
-        if (!slot) return bad("Unknown slot.");
-        const b = d.bookings.get(slot.id);
+        const b = lesson && d.bookings.get(lesson.id);
         if (!b) return bad("That slot isn't booked.");
-        await setStatus(b.rowNumber, "cancelled by kristen");
+        await setStatus(b.rowNumber, `cancelled by ${role}`);
+        break;
+      }
+      case "move-lesson": {
+        const b = lesson && d.bookings.get(lesson.id);
+        if (!b || !lesson) return bad("That slot isn't booked.");
+        const target = lessons.find((l) => l.id === body.targetId);
+        if (!target || target.booked) return bad("That time isn't free any more. Refresh and try again.");
+        await setTimes(b.rowNumber, target.dateKey, target.start, target.end);
+        await setNotes(b.rowNumber, moveNote(b.notes, lesson.id, role));
         break;
       }
       case "set-lesson-location": {
-        if (!slot) return bad("Unknown slot.");
-        const b = d.bookings.get(slot.id);
+        const b = lesson && d.bookings.get(lesson.id);
         if (!b) return bad("That slot isn't booked.");
         await setLocation(b.rowNumber, String(body.location ?? "").trim().slice(0, 300));
         break;
       }
       case "set-venue": {
         const dateKey = String(body.dateKey ?? "");
-        if (!DAY_BY_KEY.has(dateKey)) return bad("Unknown day.");
+        if (!d.config.days.some((x) => x.dateKey === dateKey)) return bad("Unknown day.");
         const location = String(body.location ?? "").trim().slice(0, 300);
         await Promise.all(
           entries
@@ -92,7 +140,7 @@ export async function POST(request: Request) {
         return bad("Unknown action.");
     }
 
-    return NextResponse.json(await buildSchedule());
+    return NextResponse.json(await buildSchedule(role));
   } catch (err) {
     console.error("kristen-privates action error", err);
     return NextResponse.json({ error: "Couldn't save that change. Please try again." }, { status: 500 });

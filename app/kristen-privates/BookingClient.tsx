@@ -15,10 +15,10 @@ import {
   emptyContact,
   useAvailability,
 } from '@/components/kristen-privates/common';
-import { formatRand, slotLabel, sortSlotIds } from '@/lib/kristenPrivates/shared';
+import { dateRangeLabel, formatRand, slotLabel, sortSlotIds, venueSummary } from '@/lib/kristenPrivates/shared';
 
 export default function BookingClient() {
-  const { slots, rate, error: loadError, reload } = useAvailability();
+  const { slots, rate, config, error: loadError, reload } = useAvailability();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [contact, setContact] = useState<Contact>(emptyContact);
   const [submitting, setSubmitting] = useState(false);
@@ -112,7 +112,7 @@ export default function BookingClient() {
             </div>
 
             <div className="text-left mb-6">
-              <PaymentNote rate={rate} />
+              <PaymentNote rate={rate} paypal={config?.paypal} />
             </div>
 
             <Link
@@ -145,16 +145,16 @@ export default function BookingClient() {
             <div className="max-w-[1100px] mx-auto">
               <div className="md:max-w-[55%]">
                 <div className="inline-block text-white px-4 py-2 rounded-full font-semibold text-xs tracking-wider mb-5" style={{ backgroundColor: ACCENT }}>
-                  PRIVATE LESSONS · 14–17 DECEMBER
+                  PRIVATE LESSONS{config ? ` · ${dateRangeLabel(config).toUpperCase()}` : ''}
                 </div>
                 <h1 className="font-spartan font-bold text-[40px] md:text-[56px] leading-none mb-4">
                   Privates with<br />Kristen Wallace
                 </h1>
                 <p className="text-white/75 text-lg mb-8">One-on-one (or bring a partner) coaching while Kristen is in Cape Town.</p>
                 <div className="flex flex-wrap gap-x-8 gap-y-4 text-sm mb-8">
-                  <Info label="Rate" value={`$90 / 45 min${rate ? ` (≈ ${formatRand(rate.zarRounded)})` : ''}`} />
+                  <Info label="Rate" value={`$${rate?.usd ?? 90} / 45 min${rate ? ` (≈ ${formatRand(rate.zarRounded)})` : ''}`} />
                   <Info label="Payment" value="Cash or PayPal, to Kristen" />
-                  <Info label="Venue" value="Clovelly (Mon likely Havana Nights)" />
+                  {config && <Info label="Venue" value={venueSummary(config)} />}
                 </div>
                 <div className="flex flex-wrap items-center gap-4">
                   <button
@@ -184,7 +184,7 @@ export default function BookingClient() {
                 <Spinner /> Loading Kristen&apos;s availability…
               </p>
             )}
-            {slots && <SlotPicker slots={slots} selected={selected} onToggle={toggle} />}
+            {slots && config && <SlotPicker slots={slots} selected={selected} onToggle={toggle} config={config} />}
           </div>
         </section>
 
@@ -211,7 +211,7 @@ export default function BookingClient() {
                 </div>
               )}
               <ContactFields value={contact} onChange={setContact} />
-              <PaymentNote rate={rate} />
+              <PaymentNote rate={rate} paypal={config?.paypal} />
               {error && <ErrorBox>{error}</ErrorBox>}
               <button
                 type="submit"

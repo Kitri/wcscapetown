@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import {
+  PrivatesConfig,
   PublicSlot,
   RateInfo,
   formatDuration,
@@ -16,6 +17,7 @@ export const emptyContact: Contact = { firstName: '', surname: '', phone: '', em
 export function useAvailability(code?: string) {
   const [slots, setSlots] = useState<PublicSlot[] | null>(null);
   const [rate, setRate] = useState<RateInfo | null>(null);
+  const [config, setConfig] = useState<PrivatesConfig | null>(null);
   const [error, setError] = useState('');
 
   const reload = useCallback(async () => {
@@ -27,6 +29,7 @@ export function useAvailability(code?: string) {
       if (!res.ok) throw new Error(data.error);
       setSlots(data.slots);
       setRate(data.rate);
+      setConfig(data.config);
       setError('');
       return data.slots as PublicSlot[];
     } catch (e) {
@@ -39,7 +42,7 @@ export function useAvailability(code?: string) {
     reload();
   }, [reload]);
 
-  return { slots, rate, error, reload };
+  return { slots, rate, config, error, reload };
 }
 
 const inputClass =
@@ -93,19 +96,36 @@ export function PriceLine({ lessons, rate }: { lessons: number; rate: RateInfo |
   );
 }
 
-export function PaymentNote({ rate }: { rate: RateInfo | null }) {
+export function PaymentNote({ rate, paypal }: { rate: RateInfo | null; paypal?: string }) {
+  const paypalLink = paypal && /^https?:\/\//.test(paypal) ? paypal : paypal && /^paypal\.me\//i.test(paypal) ? `https://${paypal}` : '';
   return (
     <div className="rounded-xl p-4 text-sm space-y-1.5" style={{ backgroundColor: 'rgba(28,138,209,0.08)' }}>
       <p className="font-semibold" style={{ color: ACCENT }}>
         💳 Paying Kristen
       </p>
       <p className="text-text-dark/80">
-        $90 per 45-minute lesson{rate ? `, about ${formatRand(rate.zarRounded)} at today’s rate` : ''}. You pay Kristen
+        ${rate?.usd ?? 90} per 45-minute lesson{rate ? `, about ${formatRand(rate.zarRounded)} at today’s rate` : ''}. You pay Kristen
         directly, not WCS Cape Town:
       </p>
       <ul className="text-text-dark/80 list-disc pl-5">
         <li>Cash in rand (the equivalent on the day), or</li>
-        <li>PayPal (Kristen will share her details)</li>
+        <li>
+          PayPal
+          {!paypal ? (
+            ' (Kristen will share her details)'
+          ) : paypalLink ? (
+            <>
+              :{' '}
+              <a href={paypalLink} target="_blank" rel="noopener noreferrer" className="underline font-semibold" style={{ color: ACCENT }}>
+                {paypal.replace(/^https?:\/\//, '')}
+              </a>
+            </>
+          ) : (
+            <>
+              : <strong>{paypal}</strong>
+            </>
+          )}
+        </li>
       </ul>
     </div>
   );

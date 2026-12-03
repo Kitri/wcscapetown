@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import ScheduleClient from './ScheduleClient';
-import { isScheduleAuthed } from '@/lib/server/kristenPrivates';
+import { getScheduleRole } from '@/lib/server/kristenPrivates';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default async function KristenSchedulePage() {
-  return <ScheduleClient initialAuthed={await isScheduleAuthed()} />;
+  return <ScheduleClient initialRole={await getScheduleRole()} />;
 }

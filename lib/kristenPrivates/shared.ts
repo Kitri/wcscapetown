@@ -1,72 +1,158 @@
 // Kristen Wallace private lessons, December 2026.
 // Shared between the server (validation) and the browser (slot picker), so it must
 // not import anything server-only.
+//
+// How a day is laid out:
+//   - Each availability window is filled with 45-min lessons, each followed by a
+//     5-min changeover (so lessons start every 50 min).
+//   - Booked lessons and Kristen's breaks are fixed blocks. Open lessons are
+//     generated around them, so making a break shorter or longer shifts the open
+//     lessons after it. Booked lessons never move unless Kristen/admin moves them.
+//   - A break block starts where the next lesson would have started and lasts
+//     `minutes`; the next lesson starts when the break ends.
+//   - After `maxConsecutive` lessons in a row, an open lesson next to the run
+//     becomes an automatic break (unbookable) unless Kristen releases it.
 
 export const LESSON_MINUTES = 45;
 export const GAP_MINUTES = 5;
-/** After this many lessons in a row, the next adjoining slot becomes a break. */
-export const MAX_CONSECUTIVE = 4;
-export const RATE_USD = 90;
+export const STEP_MINUTES = LESSON_MINUTES + GAP_MINUTES;
 export const MAX_SLOTS_PER_BOOKING = 10;
+export const DEFAULT_BREAK_MINUTES = 45;
+export const MIN_BREAK_MINUTES = 10;
 
-export type DayDef = {
-  dateKey: string;
-  weekday: string;
-  label: string; // "Monday 14 December"
-  shortLabel: string; // "Mon 14 Dec"
+// ── Settings (editable by Kristen on the schedule page) ───────────────────
+
+export type DayConfig = {
+  dateKey: string; // YYYY-MM-DD
   venueHint: string; // public, shown before an address is set
   windows: Array<[string, string]>; // availability windows, HH:MM local (SAST)
-  note?: string;
+  note?: string; // shown between windows, e.g. "Group intensive 15:00–17:00"
 };
 
-export const DAYS: DayDef[] = [
-  {
-    dateKey: "2026-12-14",
-    weekday: "Monday",
-    label: "Monday 14 December",
-    shortLabel: "Mon 14 Dec",
-    venueHint: "Havana Nights (to be confirmed)",
-    windows: [["13:00", "18:00"]],
-  },
-  {
-    dateKey: "2026-12-15",
-    weekday: "Tuesday",
-    label: "Tuesday 15 December",
-    shortLabel: "Tue 15 Dec",
-    venueHint: "Clovelly",
-    windows: [["13:00", "21:00"]],
-  },
-  {
-    dateKey: "2026-12-16",
-    weekday: "Wednesday",
-    label: "Wednesday 16 December",
-    shortLabel: "Wed 16 Dec",
-    venueHint: "Clovelly",
-    windows: [
-      ["13:00", "13:45"],
-      ["18:00", "21:00"],
-    ],
-    note: "Group intensive 15:00–17:00",
-  },
-  {
-    dateKey: "2026-12-17",
-    weekday: "Thursday",
-    label: "Thursday 17 December",
-    shortLabel: "Thu 17 Dec",
-    venueHint: "Clovelly",
-    windows: [["13:00", "21:00"]],
-  },
-];
-
-export type SlotDef = {
-  id: string; // "2026-12-14_13:00"
-  dateKey: string;
-  start: string;
-  end: string;
-  startMinutes: number;
-  endMinutes: number;
-  windowIndex: number;
+export type PrivatesConfig = {
+  rateUsd: number;
+  maxConsecutive: number; // lessons in a row before an automatic break; 0 = off
+  paypal: string; // PayPal email or link shown to students; blank = "Kristen will share"
+  days: DayConfig[];
 };
+
+export const DEFAULT_CONFIG: PrivatesConfig = {
+  rateUsd: 90,
+  maxConsecutive: 4,
+  paypal: "",
+  days: [
+    { dateKey: "2026-12-14", venueHint: "Havana Nights (to be confirmed)", windows: [["13:00", "18:00"]] },
+    { dateKey: "2026-12-15", venueHint: "Clovelly", windows: [["13:00", "21:00"]] },
+    {
+      dateKey: "2026-12-16",
+      venueHint: "Clovelly",
+      windows: [
+        ["13:00", "13:45"],
+        ["18:00", "21:00"],
+      ],
+      note: "Group intensive 15:00–17:00",
+    },
+    { dateKey: "2026-12-17", venueHint: "Clovelly", windows: [["13:00", "21:00"]] },
+  ],
+};
+
+export type DayDef = DayConfig & {
+  weekday: string; // "Monday"
+  label: string; // "Monday 14 December"
+  shortLabel: string; // "Mon 14 Dec"
+};
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+export function dayLabels(dateKey: string): { weekday: string; label: string; shortLabel: string } {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const date = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  const weekday = WEEKDAYS[date.getUTCDay()];
+  const month = MONTHS[date.getUTCMonth()];
+  return {
+    weekday,
+    label: `${weekday} ${date.getUTCDate()} ${month}`,
+    shortLabel: `${weekday.slice(0, 3)} ${date.getUTCDate()} ${month.slice(0, 3)}`,
+  };
+}
+
+export function dayDefs(config: PrivatesConfig): DayDef[] {
+  return [...config.days]
+    .sort((a, b) => a.dateKey.localeCompare(b.dateKey))
+    .map((d) => ({ ...d, ...dayLabels(d.dateKey) }));
+}
+
+/** "14–17 December" style range for headings. */
+export function dateRangeLabel(config: PrivatesConfig): string {
+  const days = dayDefs(config);
+  if (!days.length) return "";
+  const first = days[0].label.split(" ");
+  const last = days[days.length - 1].label.split(" ");
+  if (days.length === 1) return `${first[1]} ${first[2]}`;
+  return first[2] === last[2] ? `${first[1]}–${last[1]} ${last[2]}` : `${first[1]} ${first[2]} – ${last[1]} ${last[2]}`;
+}
+
+/** "Havana Nights: Mon · Clovelly: Tue, Wed, Thu" */
+export function venueSummary(config: PrivatesConfig): string {
+  const groups = new Map<string, string[]>();
+  for (const d of dayDefs(config)) {
+    const k = d.venueHint || "Cape Town";
+    (groups.get(k) ?? groups.set(k, []).get(k)!).push(d.weekday.slice(0, 3));
+  }
+  if (groups.size === 1) return [...groups.keys()][0];
+  return [...groups.entries()].map(([v, ds]) => `${v}: ${ds.join(", ")}`).join(" · ");
+}
+
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Cleans up and checks settings sent from the schedule page. */
+export function validateConfig(raw: unknown): PrivatesConfig | { error: string } {
+  if (!raw || typeof raw !== "object") return { error: "Invalid settings." };
+  const r = raw as Record<string, unknown>;
+  const rateUsd = Number(r.rateUsd);
+  if (!Number.isFinite(rateUsd) || rateUsd <= 0 || rateUsd > 10000) return { error: "Please enter a valid rate." };
+  const maxConsecutive = Math.round(Number(r.maxConsecutive));
+  if (!Number.isFinite(maxConsecutive) || maxConsecutive < 0 || maxConsecutive > 20)
+    return { error: "Lessons in a row must be between 0 (no automatic breaks) and 20." };
+  const paypal = String(r.paypal ?? "").trim().slice(0, 200);
+  if (!Array.isArray(r.days) || r.days.length === 0) return { error: "Add at least one day." };
+  if (r.days.length > 30) return { error: "That's a lot of days. Keep it to 30 or fewer." };
+
+  const days: DayConfig[] = [];
+  const seen = new Set<string>();
+  for (const rd of r.days as Record<string, unknown>[]) {
+    const dateKey = String(rd?.dateKey ?? "");
+    if (!DATE_RE.test(dateKey)) return { error: "Every day needs a date." };
+    const label = dayLabels(dateKey).label;
+    if (seen.has(dateKey)) return { error: `${label} is in the list twice.` };
+    seen.add(dateKey);
+    const rawWindows = Array.isArray(rd.windows) ? (rd.windows as unknown[]) : [];
+    const windows: Array<[string, string]> = [];
+    for (const w of rawWindows) {
+      const [a, b] = Array.isArray(w) ? w.map(String) : ["", ""];
+      if (!TIME_RE.test(a) || !TIME_RE.test(b)) return { error: `Check the times on ${label}.` };
+      if (toMinutes(b) - toMinutes(a) < LESSON_MINUTES)
+        return { error: `${label}: ${a}–${b} is too short for a ${LESSON_MINUTES}-minute lesson.` };
+      windows.push([a, b]);
+    }
+    if (!windows.length) return { error: `${label} needs at least one time window.` };
+    windows.sort((x, y) => toMinutes(x[0]) - toMinutes(y[0]));
+    for (let i = 1; i < windows.length; i++) {
+      if (toMinutes(windows[i][0]) < toMinutes(windows[i - 1][1]))
+        return { error: `${label}: the time windows overlap.` };
+    }
+    days.push({
+      dateKey,
+      venueHint: String(rd.venueHint ?? "").trim().slice(0, 120),
+      note: String(rd.note ?? "").trim().slice(0, 120) || undefined,
+      windows,
+    });
+  }
+  days.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+  return { rateUsd, maxConsecutive, paypal, days };
+}
 
 export function toMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(":").map(Number);
@@ -79,119 +165,224 @@ export function toHHMM(minutes: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
-export function slotId(dateKey: string, start: string): string {
+export function lessonId(dateKey: string, start: string): string {
   return `${dateKey}_${start}`;
 }
 
-function buildSlots(): SlotDef[] {
-  const slots: SlotDef[] = [];
-  for (const day of DAYS) {
-    day.windows.forEach(([from, to], windowIndex) => {
-      let t = toMinutes(from);
-      const end = toMinutes(to);
-      while (t + LESSON_MINUTES <= end) {
-        slots.push({
-          id: slotId(day.dateKey, toHHMM(t)),
-          dateKey: day.dateKey,
-          start: toHHMM(t),
-          end: toHHMM(t + LESSON_MINUTES),
-          startMinutes: t,
-          endMinutes: t + LESSON_MINUTES,
-          windowIndex,
-        });
-        t += LESSON_MINUTES + GAP_MINUTES;
-      }
-    });
-  }
-  return slots;
+export function parseLessonId(id: string): { dateKey: string; start: string; end: string } | null {
+  const m = id.match(/^(\d{4}-\d{2}-\d{2})_(\d{2}:\d{2})$/);
+  if (!m) return null;
+  return { dateKey: m[1], start: m[2], end: toHHMM(toMinutes(m[2]) + LESSON_MINUTES) };
 }
 
-export const SLOTS: SlotDef[] = buildSlots();
-export const SLOT_BY_ID: Map<string, SlotDef> = new Map(SLOTS.map((s) => [s.id, s]));
-export const DAY_BY_KEY: Map<string, DayDef> = new Map(DAYS.map((d) => [d.dateKey, d]));
+// ── Timeline ──────────────────────────────────────────────────────────────
 
-export function slotsForDay(dateKey: string): SlotDef[] {
-  return SLOTS.filter((s) => s.dateKey === dateKey);
-}
+export type BreakInput = { key: string; dateKey: string; start: string; minutes: number };
 
-/** Two slots are "in a row" when the second starts right after the first's gap. */
-function isAdjacent(a: SlotDef, b: SlotDef): boolean {
-  return a.dateKey === b.dateKey && b.startMinutes - a.endMinutes === GAP_MINUTES;
-}
-
-export type SlotState = "available" | "booked" | "break" | "auto-break";
-
-export type StateInputs = {
-  booked: Set<string>; // slot ids that are taken (by anyone, incl. a tentative selection)
-  manualBreaks: Set<string>; // breaks Kristen set herself
-  released: Set<string>; // auto-breaks Kristen chose to release
+export type PlanLesson = {
+  kind: "lesson";
+  id: string;
+  dateKey: string;
+  start: string;
+  end: string;
+  startMinutes: number;
+  windowIndex: number;
+  booked: boolean;
 };
 
-/**
- * Number of booked lessons in the unbroken run that would contain `id`
- * if `id` were booked too.
- */
-export function runLengthIfBooked(id: string, booked: Set<string>): number {
-  const slot = SLOT_BY_ID.get(id);
-  if (!slot) return 0;
-  const day = slotsForDay(slot.dateKey);
-  const i = day.findIndex((s) => s.id === id);
+export type PlanBreak = {
+  kind: "break";
+  key: string; // identifies the stored break (row number on the server)
+  dateKey: string;
+  start: string;
+  end: string;
+  startMinutes: number;
+  endMinutes: number;
+  minutes: number;
+  windowIndex: number;
+};
+
+export type PlanItem = PlanLesson | PlanBreak;
+
+function windowIndexFor(day: DayDef, startMinutes: number): number {
+  return day.windows.findIndex(([a, b]) => startMinutes >= toMinutes(a) && startMinutes < toMinutes(b));
+}
+
+/** Lays out one day: booked lessons and breaks are fixed; open lessons fill the gaps. */
+export function buildDay(day: DayDef, bookedStarts: string[], breaks: BreakInput[]): PlanItem[] {
+  type Fixed = { start: number; end: number; item: PlanItem };
+  const fixedAll: Fixed[] = [];
+  for (const s of new Set(bookedStarts)) {
+    const start = toMinutes(s);
+    fixedAll.push({
+      start,
+      end: start + STEP_MINUTES,
+      item: {
+        kind: "lesson",
+        id: lessonId(day.dateKey, s),
+        dateKey: day.dateKey,
+        start: s,
+        end: toHHMM(start + LESSON_MINUTES),
+        startMinutes: start,
+        windowIndex: windowIndexFor(day, start),
+        booked: true,
+      },
+    });
+  }
+  for (const b of breaks) {
+    const start = toMinutes(b.start);
+    const end = start + Math.max(1, b.minutes);
+    fixedAll.push({
+      start,
+      end,
+      item: {
+        kind: "break",
+        key: b.key,
+        dateKey: day.dateKey,
+        start: b.start,
+        end: toHHMM(end),
+        startMinutes: start,
+        endMinutes: end,
+        minutes: b.minutes,
+        windowIndex: windowIndexFor(day, start),
+      },
+    });
+  }
+  fixedAll.sort((a, b) => a.start - b.start);
+
+  const out: PlanItem[] = [];
+  const openLesson = (t: number, windowIndex: number): PlanLesson => ({
+    kind: "lesson",
+    id: lessonId(day.dateKey, toHHMM(t)),
+    dateKey: day.dateKey,
+    start: toHHMM(t),
+    end: toHHMM(t + LESSON_MINUTES),
+    startMinutes: t,
+    windowIndex,
+    booked: false,
+  });
+
+  day.windows.forEach(([from, to], windowIndex) => {
+    const ws = toMinutes(from);
+    const we = toMinutes(to);
+    let cursor = ws;
+    for (const f of fixedAll.filter((x) => x.item.windowIndex === windowIndex)) {
+      while (cursor + STEP_MINUTES <= f.start && cursor + LESSON_MINUTES <= we) {
+        out.push(openLesson(cursor, windowIndex));
+        cursor += STEP_MINUTES;
+      }
+      out.push(f.item);
+      cursor = Math.max(cursor, f.end);
+    }
+    while (cursor + LESSON_MINUTES <= we) {
+      out.push(openLesson(cursor, windowIndex));
+      cursor += STEP_MINUTES;
+    }
+  });
+
+  // A booked lesson outside the windows (e.g. after a settings change) still shows up.
+  for (const f of fixedAll) if (f.item.windowIndex === -1 && f.item.kind === "lesson") out.push(f.item);
+  return out.sort((a, b) => a.startMinutes - b.startMinutes);
+}
+
+export function buildPlan(config: PrivatesConfig, bookedIds: Iterable<string>, breaks: BreakInput[]): PlanItem[] {
+  const byDay = new Map<string, string[]>();
+  for (const id of bookedIds) {
+    const p = parseLessonId(id);
+    if (p) (byDay.get(p.dateKey) ?? byDay.set(p.dateKey, []).get(p.dateKey)!).push(p.start);
+  }
+  return dayDefs(config).flatMap((d) =>
+    buildDay(
+      d,
+      byDay.get(d.dateKey) ?? [],
+      breaks.filter((b) => b.dateKey === d.dateKey)
+    )
+  );
+}
+
+/** Latest a break starting at `startMinutes` may end without hitting a booked lesson or the window end. */
+export function maxBreakEnd(config: PrivatesConfig, items: PlanItem[], dateKey: string, startMinutes: number): number {
+  const day = dayDefs(config).find((d) => d.dateKey === dateKey);
+  if (!day) return startMinutes;
+  const w = windowIndexFor(day, startMinutes);
+  let limit = w >= 0 ? toMinutes(day.windows[w][1]) : startMinutes + DEFAULT_BREAK_MINUTES;
+  for (const it of items) {
+    if (it.dateKey !== dateKey || it.startMinutes <= startMinutes) continue;
+    if ((it.kind === "lesson" && it.booked) || it.kind === "break") limit = Math.min(limit, it.startMinutes);
+  }
+  return limit;
+}
+
+// ── Consecutive-lesson rule ───────────────────────────────────────────────
+
+type LessonLike = { id: string; dateKey: string; startMinutes: number };
+
+/** Length of the unbroken run that would contain `id` if `id` were booked too. */
+export function runLengthIfBooked(id: string, booked: Set<string>, lessons: LessonLike[]): number {
+  const target = lessons.find((l) => l.id === id);
+  if (!target) return 0;
+  const day = lessons.filter((l) => l.dateKey === target.dateKey).sort((a, b) => a.startMinutes - b.startMinutes);
+  const i = day.findIndex((l) => l.id === id);
+  const adjacent = (a: LessonLike, b: LessonLike) => b.startMinutes - a.startMinutes === STEP_MINUTES;
   let count = 1;
-  for (let j = i - 1; j >= 0 && isAdjacent(day[j], day[j + 1]) && booked.has(day[j].id); j--) count++;
-  for (let j = i + 1; j < day.length && isAdjacent(day[j - 1], day[j]) && booked.has(day[j].id); j++) count++;
+  for (let j = i - 1; j >= 0 && adjacent(day[j], day[j + 1]) && booked.has(day[j].id); j--) count++;
+  for (let j = i + 1; j < day.length && adjacent(day[j - 1], day[j]) && booked.has(day[j].id); j++) count++;
   return count;
 }
 
-/** State of a single slot. Booked always wins; then Kristen's own breaks; then releases; then the 4-in-a-row rule. */
-export function slotState(id: string, inputs: StateInputs): SlotState {
-  if (inputs.booked.has(id)) return "booked";
-  if (inputs.manualBreaks.has(id)) return "break";
-  if (inputs.released.has(id)) return "available";
-  if (runLengthIfBooked(id, inputs.booked) > MAX_CONSECUTIVE) return "auto-break";
-  return "available";
-}
+export type LessonState = "booked" | "available" | "auto-break";
 
-export function computeStates(inputs: StateInputs): Record<string, SlotState> {
-  const out: Record<string, SlotState> = {};
-  for (const s of SLOTS) out[s.id] = slotState(s.id, inputs);
-  return out;
+export function lessonState(
+  id: string,
+  lessons: LessonLike[],
+  booked: Set<string>,
+  released: Set<string>,
+  maxConsecutive: number
+): LessonState {
+  if (booked.has(id)) return "booked";
+  if (released.has(id) || maxConsecutive <= 0) return "available";
+  return runLengthIfBooked(id, booked, lessons) > maxConsecutive ? "auto-break" : "available";
 }
 
 /**
- * Checks whether `wanted` can all be booked on top of `othersBooked`.
- * Returns the ids that are not bookable (empty = ok).
+ * Which of `wanted` can't be booked on top of `othersBooked`?
+ * `lessons` is the current plan's lessons; `keep` are slots the person already holds.
  */
 export function findUnbookable(
   wanted: string[],
   othersBooked: Set<string>,
-  manualBreaks: Set<string>,
-  released: Set<string>
+  lessons: LessonLike[],
+  released: Set<string>,
+  maxConsecutive: number,
+  keep: Set<string> = new Set()
 ): string[] {
+  const known = new Set(lessons.map((l) => l.id));
   const all = new Set([...othersBooked, ...wanted]);
   const bad: string[] = [];
   for (const id of wanted) {
-    if (!SLOT_BY_ID.has(id) || othersBooked.has(id) || manualBreaks.has(id)) {
+    if (keep.has(id)) continue;
+    if (!known.has(id) || othersBooked.has(id)) {
       bad.push(id);
       continue;
     }
-    if (released.has(id)) continue;
+    if (released.has(id) || maxConsecutive <= 0) continue;
     const without = new Set(all);
     without.delete(id);
-    if (runLengthIfBooked(id, without) > MAX_CONSECUTIVE) bad.push(id);
+    if (runLengthIfBooked(id, without, lessons) > maxConsecutive) bad.push(id);
   }
   return bad;
 }
 
+// ── Labels & formatting ───────────────────────────────────────────────────
+
 export function slotLabel(id: string): string {
-  const s = SLOT_BY_ID.get(id);
-  if (!s) return id;
-  const day = DAY_BY_KEY.get(s.dateKey);
-  return `${day?.shortLabel ?? s.dateKey}, ${s.start}–${s.end}`;
+  const p = parseLessonId(id);
+  if (!p) return id;
+  return `${dayLabels(p.dateKey).shortLabel}, ${p.start}–${p.end}`;
 }
 
 export function sortSlotIds(ids: string[]): string[] {
-  const order = new Map(SLOTS.map((s, i) => [s.id, i]));
-  return [...ids].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+  return [...ids].sort();
 }
 
 export function formatDuration(lessons: number): string {
@@ -208,11 +399,15 @@ export function normalizeCode(raw: string): string {
   return body.length === 6 ? `KW-${body}` : "";
 }
 
-/** Payload the public endpoints send to the browser: no names or numbers. */
+/** Lesson as the public pages see it: no names or numbers. */
 export type PublicSlot = {
   id: string;
+  dateKey: string;
+  start: string;
+  end: string;
+  startMinutes: number;
+  windowIndex: number;
   takenByOther: boolean;
-  manualBreak: boolean;
   released: boolean;
   mine: boolean;
 };
@@ -230,3 +425,5 @@ export function zarFor(lessons: number, rate: RateInfo): number {
 export function formatRand(n: number): string {
   return `R${String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ")}`;
 }
+
+export type ActorRole = "kristen" | "admin";

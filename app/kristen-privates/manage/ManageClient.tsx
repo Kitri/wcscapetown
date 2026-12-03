@@ -14,14 +14,25 @@ import {
   Spinner,
   useAvailability,
 } from '@/components/kristen-privates/common';
-import { RateInfo, normalizeCode, slotLabel, sortSlotIds } from '@/lib/kristenPrivates/shared';
+import { PrivatesConfig, RateInfo, normalizeCode, slotLabel, sortSlotIds } from '@/lib/kristenPrivates/shared';
 
-type BookedSlot = { id: string; dateKey: string; dayLabel: string; start: string; end: string; location: string };
+type BookedSlot = {
+  id: string;
+  dateKey: string;
+  dayLabel: string;
+  start: string;
+  end: string;
+  location: string;
+  movedFrom: string | null;
+  movedBy: 'kristen' | 'admin' | null;
+  cancelledBy: string | null;
+};
 type Booking = Contact & {
   code: string;
   slots: BookedSlot[];
-  cancelledByKristen: BookedSlot[];
+  cancelledByOrganiser: BookedSlot[];
   rate: RateInfo;
+  config: PrivatesConfig;
 };
 
 function ManageInner() {
@@ -122,6 +133,10 @@ function ManageInner() {
                 <BookingView
                   booking={booking}
                   notice={notice}
+                  onChanged={async (msg) => {
+                    await load(booking.code);
+                    setNotice(msg);
+                  }}
                   onEdit={() => {
                     setNotice('');
                     setMode('edit');
@@ -155,15 +170,49 @@ function BookingView({
   notice,
   onEdit,
   onCancelled,
+  onChanged,
 }: {
   booking: Booking;
   notice: string;
   onEdit: () => void;
   onCancelled: () => void;
+  onChanged: (notice: string) => Promise<void>;
 }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [confirmOne, setConfirmOne] = useState<string | null>(null);
+  const [busyOne, setBusyOne] = useState<string | null>(null);
+
+  const cancelOne = async (id: string) => {
+    if (booking.slots.length === 1) return cancel();
+    setBusyOne(id);
+    setError('');
+    try {
+      const res = await fetch('/api/kristen-privates/booking', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: booking.code,
+          firstName: booking.firstName,
+          surname: booking.surname,
+          phone: booking.phone,
+          email: booking.email,
+          slots: booking.slots.map((s) => s.id).filter((x) => x !== id),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) setError(data.error || 'Something went wrong.');
+      else {
+        setConfirmOne(null);
+        await onChanged(`Cancelled your ${slotLabel(id)} lesson.`);
+      }
+    } catch {
+      setError('Something went wrong. Please try again.');
+    } finally {
+      setBusyOne(null);
+    }
+  };
 
   const cancel = async () => {
     setBusy(true);
@@ -211,15 +260,18 @@ function BookingView({
           </div>
         </div>
 
-        {booking.cancelledByKristen.length > 0 && (
+        {booking.cancelledByOrganiser.length > 0 && (
           <div className="rounded-lg p-3 mb-4 text-sm bg-yellow-50 border border-yellow-200">
-            <p className="font-semibold text-yellow-800 mb-1">Kristen cancelled {booking.cancelledByKristen.length === 1 ? 'a lesson' : 'some lessons'}:</p>
+            <p className="font-semibold text-yellow-800 mb-1">
+              {booking.cancelledByOrganiser.every((s) => s.cancelledBy === 'kristen') ? 'Kristen' : 'The organisers'} cancelled{' '}
+              {booking.cancelledByOrganiser.length === 1 ? 'a lesson' : 'some lessons'}:
+            </p>
             <ul className="text-yellow-900/80">
-              {booking.cancelledByKristen.map((s) => (
+              {booking.cancelledByOrganiser.map((s) => (
                 <li key={s.id}>• {slotLabel(s.id)}</li>
               ))}
             </ul>
-            <p className="text-yellow-900/70 mt-1">She&apos;ll be in touch on your cellphone, or you can pick a new slot with “Change lessons”.</p>
+            <p className="text-yellow-900/70 mt-1">You can pick a new time with “Change lessons”.</p>
           </div>
         )}
 
@@ -233,13 +285,43 @@ function BookingView({
                   {slots[0].dayLabel}
                 </div>
                 <div className="p-4 space-y-3">
-                  <div className="flex flex-wrap gap-2">
+                  <ul className="space-y-2">
                     {slots.map((s) => (
-                      <span key={s.id} className="font-spartan font-semibold rounded-lg px-3 py-1.5" style={{ backgroundColor: accentTint(0.1) }}>
-                        {s.start}–{s.end}
-                      </span>
+                      <li key={s.id} className="flex flex-wrap items-center gap-2">
+                        <span className="font-spartan font-semibold rounded-lg px-3 py-1.5" style={{ backgroundColor: accentTint(0.1) }}>
+                          {s.start}–{s.end}
+                        </span>
+                        {s.movedFrom && (
+                          <span className="w-full order-last text-xs text-text-dark/55">
+                            ↪ {s.movedBy === 'admin' ? 'Moved by the organisers' : 'Kristen moved this'} (was {s.movedFrom})
+                          </span>
+                        )}
+                        <span className="ml-auto">
+                          {confirmOne === s.id ? (
+                            <span className="flex gap-1.5">
+                              <button
+                                onClick={() => cancelOne(s.id)}
+                                disabled={!!busyOne || busy}
+                                className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-red-600 text-white disabled:opacity-60"
+                              >
+                                {busyOne === s.id || (busy && booking.slots.length === 1) ? <Spinner /> : 'Yes, cancel'}
+                              </button>
+                              <button onClick={() => setConfirmOne(null)} className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-text-dark/15">
+                                Keep
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => setConfirmOne(s.id)}
+                              className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
+                            >
+                              Cancel this lesson
+                            </button>
+                          )}
+                        </span>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                   {[...new Set(slots.map((s) => s.location))].map((loc) => (
                     <p key={loc} className="text-sm text-text-dark/75 whitespace-pre-line">
                       📍 {loc}
@@ -261,7 +343,7 @@ function BookingView({
         )}
       </div>
 
-      <PaymentNote rate={booking.rate} />
+      <PaymentNote rate={booking.rate} paypal={booking.config.paypal} />
 
       <div className="bg-white rounded-2xl p-6 shadow-sm text-sm">
         <p className="font-semibold mb-2">Your contact details</p>
@@ -278,7 +360,7 @@ function BookingView({
         </button>
         {!confirming ? (
           <button onClick={() => setConfirming(true)} className="flex-1 py-3.5 rounded-lg font-semibold border-2 border-red-200 text-red-600 hover:bg-red-50">
-            Cancel booking
+            Cancel all lessons
           </button>
         ) : (
           <div className="flex-1 flex gap-2">
@@ -291,13 +373,12 @@ function BookingView({
           </div>
         )}
       </div>
-      <p className="text-xs text-text-dark/50 text-center">To drop just one lesson, use “Change lessons” and unselect it.</p>
     </div>
   );
 }
 
 function EditBooking({ booking, onClose, onSaved }: { booking: Booking; onClose: () => void; onSaved: () => void }) {
-  const { slots, rate, error: loadError, reload } = useAvailability(booking.code);
+  const { slots, rate, config, error: loadError, reload } = useAvailability(booking.code);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(booking.slots.map((s) => s.id)));
   const [contact, setContact] = useState<Contact>({
     firstName: booking.firstName,
@@ -323,7 +404,7 @@ function EditBooking({ booking, onClose, onSaved }: { booking: Booking; onClose:
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (selected.size === 0) {
-      setError('You’ve unselected every lesson. To cancel, go back and use “Cancel booking”.');
+      setError('You’ve unselected every lesson. To cancel, go back and use “Cancel all lessons”.');
       return;
     }
     setBusy(true);
@@ -359,7 +440,7 @@ function EditBooking({ booking, onClose, onSaved }: { booking: Booking; onClose:
             <Spinner /> Loading…
           </p>
         )}
-        {slots && <SlotPicker slots={slots} selected={selected} onToggle={toggle} />}
+        {slots && <SlotPicker slots={slots} selected={selected} onToggle={toggle} config={config ?? booking.config} />}
       </div>
 
       <div className="max-w-[640px] bg-white rounded-2xl p-6 shadow-sm space-y-5">

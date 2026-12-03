@@ -9,15 +9,17 @@ import {
   parseContact,
   parseSlotIds,
   setContact,
+  bookedIds,
+  lastMove,
+  planFor,
   setStatus,
-  stateInputs,
 } from "@/lib/server/kristenPrivates";
 import { logError, logInfo } from "@/lib/blobLogger";
 import {
-  DAY_BY_KEY,
+  dayLabels,
   MAX_SLOTS_PER_BOOKING,
-  SLOT_BY_ID,
   findUnbookable,
+  parseLessonId,
   normalizeCode,
   slotLabel,
   sortSlotIds,
@@ -36,20 +38,24 @@ export async function GET(request: Request) {
   const code = normalizeCode(new URL(request.url).searchParams.get("code") ?? "");
   if (!code) return NextResponse.json(NOT_FOUND, { status: 404 });
   try {
-    const [entries, rate] = await Promise.all([loadEntries(), getRateInfo()]);
+    const entries = await loadEntries();
     const rows = bookingRowsForCode(entries, code);
     if (rows.length === 0) return NextResponse.json(NOT_FOUND, { status: 404 });
     const d = derive(entries);
+    const rate = await getRateInfo(d.config);
     const active = rows.filter((r) => r.status === "active");
-    const byKristen = rows.filter((r) => r.status === "cancelled by kristen");
+    const cancelledByOrganiser = rows.filter((r) => r.status.startsWith("cancelled by "));
     const contactRow = active[0] ?? rows[rows.length - 1];
     const toSlot = (r: (typeof rows)[number]) => ({
       id: r.slotId,
       dateKey: r.dateKey,
-      dayLabel: DAY_BY_KEY.get(r.dateKey)?.label ?? r.dateKey,
+      dayLabel: dayLabels(r.dateKey).label,
       start: r.start,
       end: r.end,
       location: locationFor(d, r),
+      movedFrom: lastMove(r.notes)?.from ?? null,
+      movedBy: lastMove(r.notes)?.by ?? null,
+      cancelledBy: r.status.startsWith("cancelled by ") ? r.status.replace("cancelled by ", "") : null,
     });
     return NextResponse.json({
       code,
@@ -58,8 +64,9 @@ export async function GET(request: Request) {
       phone: contactRow.phone,
       email: contactRow.email,
       slots: sortSlotIds(active.map((r) => r.slotId)).map((id) => toSlot(active.find((r) => r.slotId === id)!)),
-      cancelledByKristen: byKristen.map(toSlot),
+      cancelledByOrganiser: cancelledByOrganiser.map(toSlot),
       rate,
+      config: d.config,
     });
   } catch (err) {
     return fail("kristen_privates_view", err);
@@ -87,10 +94,15 @@ export async function PUT(request: Request) {
     if (mine.length === 0) return NextResponse.json(NOT_FOUND, { status: 404 });
 
     const d = derive(entries);
-    const inputs = stateInputs(d, code);
-    const bad = findUnbookable(wanted, inputs.booked, inputs.manualBreaks, inputs.released)
-      // slots you already hold are always fine to keep
-      .filter((id) => !mine.some((r) => r.slotId === id));
+    // Slots you already hold are always fine to keep.
+    const bad = findUnbookable(
+      wanted,
+      bookedIds(d, code),
+      planFor(d).lessons,
+      d.released,
+      d.config.maxConsecutive,
+      new Set(mine.map((r) => r.slotId))
+    );
     if (bad.length) {
       return NextResponse.json(
         { error: `Sorry, ${bad.map(slotLabel).join(" and ")} ${bad.length > 1 ? "are" : "is"} not available.`, unavailable: bad },
@@ -104,7 +116,7 @@ export async function PUT(request: Request) {
 
     await appendRows(
       add.map((id) => {
-        const s = SLOT_BY_ID.get(id)!;
+        const s = parseLessonId(id)!;
         return { code, type: "booking" as const, dateKey: s.dateKey, start: s.start, end: s.end, ...contact };
       })
     );

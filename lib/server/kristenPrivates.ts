@@ -12,14 +12,22 @@ import {
   PRO_PRIVATES_PASSCODE,
 } from "./proPrivatesConfig";
 import {
-  DAY_BY_KEY,
+  ActorRole,
+  BreakInput,
+  DEFAULT_CONFIG,
+  PlanItem,
+  PlanLesson,
+  PrivatesConfig,
   PublicSlot,
-  RATE_USD,
   RateInfo,
-  SLOTS,
-  SLOT_BY_ID,
-  StateInputs,
-  computeStates,
+  buildPlan,
+  dayDefs,
+  validateConfig,
+  lessonState,
+  maxBreakEnd,
+  parseLessonId,
+  slotLabel,
+  toMinutes,
 } from "@/lib/kristenPrivates/shared";
 
 // Private lessons live in a tab of the same spreadsheet as the intensive registrations.
@@ -30,10 +38,12 @@ import {
 //  I Cellphone | J Email | K Status | L Updated At | M Location | N Notes
 //
 // Type:   booking = a lesson a student booked (one row per slot)
-//         break   = Kristen marked the slot as a break
+//         break   = one of Kristen's breaks; Start/End give its length
 //         open    = Kristen released an automatic break (slot stays bookable)
 //         venue   = address for a whole day (Date + Location)
-// Status: active | cancelled | cancelled by kristen
+//         settings = Kristen's settings as JSON in Notes (latest active row wins)
+// Status: active | cancelled | cancelled by kristen | cancelled by admin
+// Notes:  on a booking, a log of moves ("Moved from Tue 15 Dec, 13:00–13:45 by kristen")
 //
 // Location on a booking row overrides the day's venue for that person.
 
@@ -57,7 +67,7 @@ const HEADERS = [
   "Notes",
 ];
 
-export type EntryType = "booking" | "break" | "open" | "venue";
+export type EntryType = "booking" | "break" | "open" | "venue" | "settings";
 
 export type Entry = {
   rowNumber: number;
@@ -97,7 +107,7 @@ export async function loadEntries(): Promise<Entry[]> {
     if (i === 0) return; // header
     const cell = (n: number) => String(r[n] ?? "").trim();
     const type = cell(2).toLowerCase() as EntryType;
-    if (!["booking", "break", "open", "venue"].includes(type)) return;
+    if (!["booking", "break", "open", "venue", "settings"].includes(type)) return;
     const dateKey = cell(3);
     const start = cell(4);
     out.push({
@@ -123,51 +133,78 @@ export async function loadEntries(): Promise<Entry[]> {
 }
 
 export type Derived = {
-  bookings: Map<string, Entry>; // slotId -> winning active booking (earliest row)
-  manualBreaks: Map<string, Entry>;
-  released: Map<string, Entry>;
+  bookings: Map<string, Entry>; // lesson id -> winning active booking (earliest row)
+  breaks: Entry[]; // Kristen's active breaks
+  released: Set<string>; // lesson ids whose automatic break Kristen released
   venues: Map<string, Entry>; // dateKey -> latest active venue
+  config: PrivatesConfig;
+  settingsRows: Entry[];
 };
 
 export function derive(entries: Entry[]): Derived {
   const d: Derived = {
     bookings: new Map(),
-    manualBreaks: new Map(),
-    released: new Map(),
+    breaks: [],
+    released: new Set(),
     venues: new Map(),
+    config: DEFAULT_CONFIG,
+    settingsRows: [],
   };
   for (const e of entries) {
     if (e.status !== "active") continue;
-    if (e.type === "venue") {
-      d.venues.set(e.dateKey, e);
-      continue;
-    }
-    if (!SLOT_BY_ID.has(e.slotId)) continue;
-    const map = e.type === "booking" ? d.bookings : e.type === "break" ? d.manualBreaks : d.released;
-    if (!map.has(e.slotId)) map.set(e.slotId, e);
+    if (e.type === "settings") {
+      d.settingsRows.push(e);
+      try {
+        const parsed = validateConfig(JSON.parse(e.notes));
+        if (!("error" in parsed)) d.config = parsed;
+      } catch {
+        // ignore a broken settings row
+      }
+    } else if (e.type === "venue") d.venues.set(e.dateKey, e);
+    else if (!parseLessonId(e.slotId)) continue;
+    else if (e.type === "booking") {
+      if (!d.bookings.has(e.slotId)) d.bookings.set(e.slotId, e);
+    } else if (e.type === "break") d.breaks.push(e);
+    else if (e.type === "open") d.released.add(e.slotId);
   }
   return d;
 }
 
-export function stateInputs(d: Derived, excludeCode?: string): StateInputs {
-  const booked = new Set<string>();
-  for (const [id, e] of d.bookings) if (e.code !== excludeCode) booked.add(id);
-  return {
-    booked,
-    manualBreaks: new Set(d.manualBreaks.keys()),
-    released: new Set(d.released.keys()),
-  };
+export function breakMinutes(e: Entry): number {
+  const m = toMinutes(e.end) - toMinutes(e.start);
+  return Number.isFinite(m) && m > 0 ? m : 45;
+}
+
+export function breakInputs(d: Derived): BreakInput[] {
+  return d.breaks.map((e) => ({ key: String(e.rowNumber), dateKey: e.dateKey, start: e.start, minutes: breakMinutes(e) }));
+}
+
+export function planFor(d: Derived): { items: PlanItem[]; lessons: PlanLesson[] } {
+  const items = buildPlan(d.config, d.bookings.keys(), breakInputs(d));
+  return { items, lessons: items.filter((i): i is PlanLesson => i.kind === "lesson") };
+}
+
+/** Booked lesson ids, optionally leaving out one booking code. */
+export function bookedIds(d: Derived, excludeCode?: string): Set<string> {
+  const out = new Set<string>();
+  for (const [id, e] of d.bookings) if (e.code !== excludeCode) out.add(id);
+  return out;
 }
 
 export function publicSlots(d: Derived, code?: string): PublicSlot[] {
-  return SLOTS.map((s) => {
-    const b = d.bookings.get(s.id);
+  const { lessons } = planFor(d);
+  return lessons.map((l) => {
+    const b = d.bookings.get(l.id);
     const mine = !!code && b?.code === code;
     return {
-      id: s.id,
+      id: l.id,
+      dateKey: l.dateKey,
+      start: l.start,
+      end: l.end,
+      startMinutes: l.startMinutes,
+      windowIndex: l.windowIndex,
       takenByOther: !!b && !mine,
-      manualBreak: d.manualBreaks.has(s.id),
-      released: d.released.has(s.id),
+      released: d.released.has(l.id),
       mine,
     };
   });
@@ -181,7 +218,7 @@ export function locationFor(d: Derived, row: Entry): string {
   if (row.location) return row.location;
   const venue = d.venues.get(row.dateKey)?.location;
   if (venue) return venue;
-  const day = DAY_BY_KEY.get(row.dateKey);
+  const day = dayDefs(d.config).find((x) => x.dateKey === row.dateKey);
   return `${day?.venueHint ?? "Cape Town"}. The full address will be shared here closer to the time.`;
 }
 
@@ -246,6 +283,15 @@ export async function setContact(
   ]);
 }
 
+export async function setTimes(rowNumber: number, dateKey: string, start: string, end: string) {
+  await updateSheetValues(SHEET_ID, `'${KRISTEN_PRIVATES_TAB}'!D${rowNumber}:F${rowNumber}`, [[dateKey, start, end]]);
+}
+
+export async function setNotes(rowNumber: number, notes: string) {
+  await updateSheetValues(SHEET_ID, `'${KRISTEN_PRIVATES_TAB}'!N${rowNumber}`, [[notes]]);
+  await updateSheetValues(SHEET_ID, `'${KRISTEN_PRIVATES_TAB}'!L${rowNumber}`, [[nowStamp()]]);
+}
+
 // ── Codes ─────────────────────────────────────────────────────────────────
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
@@ -286,7 +332,7 @@ export function parseSlotIds(v: unknown, max: number): string[] | { error: strin
   const ids = [...new Set(v.map((x) => String(x)))];
   if (ids.length === 0) return { error: "Please choose at least one slot." };
   if (ids.length > max) return { error: `You can book up to ${max} lessons at once.` };
-  if (ids.some((id) => !SLOT_BY_ID.has(id))) return { error: "One of those slots doesn't exist." };
+  if (ids.some((id) => !parseLessonId(id))) return { error: "One of those slots doesn't exist." };
   return ids;
 }
 
@@ -295,7 +341,8 @@ export function parseSlotIds(v: unknown, max: number): string[] | { error: strin
 let cachedRate: { value: number; at: number } | null = null;
 const FALLBACK_USD_ZAR = 18;
 
-export async function getRateInfo(): Promise<RateInfo> {
+export async function getRateInfo(config: PrivatesConfig): Promise<RateInfo> {
+  const rateUsd = config.rateUsd;
   const override = Number(process.env.USD_TO_ZAR ?? "");
   let zarPerUsd = Number.isFinite(override) && override > 0 ? override : 0;
 
@@ -319,9 +366,9 @@ export async function getRateInfo(): Promise<RateInfo> {
   }
 
   return {
-    usd: RATE_USD,
+    usd: rateUsd,
     zarPerUsd,
-    zarRounded: Math.round((RATE_USD * zarPerUsd) / 10) * 10,
+    zarRounded: Math.round((rateUsd * zarPerUsd) / 10) * 10,
   };
 }
 
@@ -329,60 +376,81 @@ export async function getRateInfo(): Promise<RateInfo> {
 
 const AUTH_COOKIE = "kristen_privates_auth";
 
-function validPasscodes(): string[] {
-  const list = [process.env.KRISTEN_PRIVATES_PASSCODE ?? PRO_PRIVATES_KRISTEN_PASSCODE];
+function validPasscodes(): Array<{ role: ActorRole; passcode: string }> {
+  const list: Array<{ role: ActorRole; passcode: string }> = [
+    { role: "kristen", passcode: process.env.KRISTEN_PRIVATES_PASSCODE ?? PRO_PRIVATES_KRISTEN_PASSCODE },
+  ];
   // The site admin passcode also works, but only when it's set explicitly (not the code default).
-  if (process.env.PRO_PRIVATES_PASSCODE) list.push(PRO_PRIVATES_PASSCODE);
-  return list.filter(Boolean);
+  if (process.env.PRO_PRIVATES_PASSCODE) list.push({ role: "admin", passcode: PRO_PRIVATES_PASSCODE });
+  return list.filter((p) => p.passcode);
 }
 
-function tokenFor(passcode: string): string {
-  return createHash("sha256").update(`kristen-privates:${passcode}`).digest("hex");
+function tokenFor(role: ActorRole, passcode: string): string {
+  return `${role}.${createHash("sha256").update(`kristen-privates:${role}:${passcode}`).digest("hex")}`;
 }
 
 export function tokenForPasscode(passcode: string): string | null {
-  return validPasscodes().includes(passcode) ? tokenFor(passcode) : null;
+  const match = validPasscodes().find((p) => p.passcode === passcode);
+  return match ? tokenFor(match.role, match.passcode) : null;
 }
 
-export async function isScheduleAuthed(): Promise<boolean> {
+/** Who is logged in to the schedule page, if anyone. */
+export async function getScheduleRole(): Promise<ActorRole | null> {
   const jar = await cookies();
   const v = jar.get(AUTH_COOKIE)?.value;
-  if (!v) return false;
-  return validPasscodes().some((p) => tokenFor(p) === v);
+  if (!v) return null;
+  return validPasscodes().find((p) => tokenFor(p.role, p.passcode) === v)?.role ?? null;
 }
 
 export const KRISTEN_PRIVATES_AUTH_COOKIE = AUTH_COOKIE;
 
 // ── Full schedule for Kristen ─────────────────────────────────────────────
 
-export async function buildSchedule() {
+export async function buildSchedule(role: ActorRole) {
   const entries = await loadEntries();
   const d = derive(entries);
-  const states = computeStates(stateInputs(d));
-  const slots = SLOTS.map((s) => {
-    const b = d.bookings.get(s.id);
+  const { items, lessons } = planFor(d);
+  const booked = bookedIds(d);
+  const out = items.map((it) => {
+    if (it.kind === "break") {
+      return {
+        ...it,
+        maxMinutes: maxBreakEnd(d.config, items, it.dateKey, it.startMinutes) - it.startMinutes,
+      };
+    }
+    const b = d.bookings.get(it.id);
+    const state = lessonState(it.id, lessons, booked, d.released, d.config.maxConsecutive);
     return {
-      id: s.id,
-      dateKey: s.dateKey,
-      start: s.start,
-      end: s.end,
-      state: states[s.id],
-      released: d.released.has(s.id),
+      ...it,
+      state,
+      released: d.released.has(it.id),
+      maxBreakMinutes: maxBreakEnd(d.config, items, it.dateKey, it.startMinutes) - it.startMinutes,
       booking: b
         ? {
-            rowNumber: b.rowNumber,
             code: b.code,
             firstName: b.firstName,
             surname: b.surname,
             phone: b.phone,
             email: b.email,
             location: b.location,
-            createdAt: b.createdAt,
+            notes: b.notes,
           }
         : null,
     };
   });
   const venues: Record<string, string> = {};
   for (const [k, e] of d.venues) venues[k] = e.location;
-  return { slots, venues, rate: await getRateInfo() };
+  return { role, items: out, venues, config: d.config, rate: await getRateInfo(d.config) };
+}
+
+/** "Moved from Tue 15 Dec, 13:00–13:45 by kristen" → readable note for the student. */
+export function lastMove(notes: string): { from: string; by: ActorRole } | null {
+  const all = [...notes.matchAll(/Moved from (.+?) by (kristen|admin)/g)];
+  const m = all[all.length - 1];
+  return m ? { from: m[1], by: m[2] as ActorRole } : null;
+}
+
+export function moveNote(existing: string, fromId: string, by: ActorRole): string {
+  const note = `Moved from ${slotLabel(fromId)} by ${by}`;
+  return existing ? `${existing}; ${note}` : note;
 }

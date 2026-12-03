@@ -3,27 +3,56 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ACCENT, accentTint } from '@/components/kristen-privates/SlotPicker';
 import { ErrorBox, Spinner } from '@/components/kristen-privates/common';
-import { DAYS, MAX_CONSECUTIVE, RateInfo, SlotState, formatRand, zarFor } from '@/lib/kristenPrivates/shared';
+import {
+  ActorRole,
+  DayDef,
+  LessonState,
+  MIN_BREAK_MINUTES,
+  PrivatesConfig,
+  RateInfo,
+  dateRangeLabel,
+  dayDefs,
+  dayLabels,
+  formatRand,
+  zarFor,
+} from '@/lib/kristenPrivates/shared';
+import SettingsPanel from './SettingsPanel';
 
-type Slot = {
+type LessonItem = {
+  kind: 'lesson';
   id: string;
   dateKey: string;
   start: string;
   end: string;
-  state: SlotState;
+  startMinutes: number;
+  windowIndex: number;
+  state: LessonState;
   released: boolean;
+  maxBreakMinutes: number;
   booking: null | {
-    rowNumber: number;
     code: string;
     firstName: string;
     surname: string;
     phone: string;
     email: string;
     location: string;
-    createdAt: string;
+    notes: string;
   };
 };
-type Schedule = { slots: Slot[]; venues: Record<string, string>; rate: RateInfo };
+type BreakItem = {
+  kind: 'break';
+  key: string;
+  dateKey: string;
+  start: string;
+  end: string;
+  startMinutes: number;
+  minutes: number;
+  windowIndex: number;
+  maxMinutes: number;
+};
+type Item = LessonItem | BreakItem;
+type Schedule = { role: ActorRole; items: Item[]; venues: Record<string, string>; rate: RateInfo; config: PrivatesConfig };
+type Act = (key: string, body: Record<string, string | number>) => Promise<boolean>;
 
 function waLink(phone: string): string {
   let digits = phone.replace(/\D/g, '');
@@ -31,20 +60,31 @@ function waLink(phone: string): string {
   return `https://wa.me/${digits}`;
 }
 
-export default function ScheduleClient({ initialAuthed }: { initialAuthed: boolean }) {
-  const [authed, setAuthed] = useState(initialAuthed);
+function lengthOptions(max: number, current?: number): number[] {
+  const opts: number[] = [];
+  for (let m = MIN_BREAK_MINUTES; m <= Math.min(max, 180); m += 5) opts.push(m);
+  if (current && !opts.includes(current)) opts.push(current);
+  return opts.sort((a, b) => a - b);
+}
+
+const btn = 'text-xs font-semibold px-3 py-1.5 rounded-lg border disabled:opacity-50 bg-white';
+const select = 'text-xs font-semibold px-2 py-1.5 rounded-lg border border-yellow-300 text-yellow-900 bg-white';
+
+export default function ScheduleClient({ initialRole }: { initialRole: ActorRole | null }) {
+  const [role, setRole] = useState<ActorRole | null>(initialRole);
   const [passcode, setPasscode] = useState('');
   const [data, setData] = useState<Schedule | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [tab, setTab] = useState<'schedule' | 'settings'>('schedule');
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch('/api/kristen-privates/schedule', { cache: 'no-store' });
       if (res.status === 401) {
-        setAuthed(false);
+        setRole(null);
         return;
       }
       const json = await res.json();
@@ -59,8 +99,8 @@ export default function ScheduleClient({ initialAuthed }: { initialAuthed: boole
   }, []);
 
   useEffect(() => {
-    if (authed) load();
-  }, [authed, load]);
+    if (role) load();
+  }, [role, load]);
 
   const login = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,11 +110,12 @@ export default function ScheduleClient({ initialAuthed }: { initialAuthed: boole
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ passcode }),
     });
-    if (res.ok) setAuthed(true);
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) setRole(json.role);
     else setError('That passcode isn’t right.');
   };
 
-  const act = async (key: string, body: Record<string, string>) => {
+  const act: Act = async (key, body) => {
     setBusy(key);
     setError('');
     try {
@@ -86,14 +127,16 @@ export default function ScheduleClient({ initialAuthed }: { initialAuthed: boole
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
       setData(json);
+      return true;
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : 'Couldn’t save that.');
+      return false;
     } finally {
       setBusy(null);
     }
   };
 
-  if (!authed) {
+  if (!role) {
     return (
       <main className="min-h-screen bg-text-dark flex items-center justify-center p-4">
         <form onSubmit={login} className="bg-white rounded-2xl p-7 w-full max-w-sm shadow-xl">
@@ -116,16 +159,19 @@ export default function ScheduleClient({ initialAuthed }: { initialAuthed: boole
     );
   }
 
-  const booked = data?.slots.filter((s) => s.booking) ?? [];
+  const lessons = (data?.items.filter((i) => i.kind === 'lesson') ?? []) as LessonItem[];
+  const booked = lessons.filter((s) => s.booking);
   const students = new Set(booked.map((s) => s.booking!.code)).size;
+  const freeTargets = lessons.filter((l) => !l.booking);
 
   return (
     <main className="min-h-screen bg-cloud-dancer pb-16">
       <header className="bg-text-dark text-white px-[5%] py-6">
         <div className="max-w-[900px] mx-auto flex items-center justify-between gap-4">
           <div>
-            <p className="text-xs uppercase tracking-widest text-white/50">Private lessons · 14–17 Dec</p>
+            <p className="text-xs uppercase tracking-widest text-white/50">Private lessons{data ? ` · ${dateRangeLabel(data.config)}` : ''}</p>
             <h1 className="font-spartan font-bold text-2xl">Kristen&apos;s schedule</h1>
+            <p className="text-xs text-white/60 mt-0.5">Logged in as {role === 'admin' ? 'admin' : 'Kristen'}</p>
           </div>
           <div className="flex gap-2">
             <button onClick={load} className="text-sm px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20">
@@ -134,7 +180,7 @@ export default function ScheduleClient({ initialAuthed }: { initialAuthed: boole
             <button
               onClick={async () => {
                 await fetch('/api/kristen-privates/schedule/logout', { method: 'POST' });
-                setAuthed(false);
+                setRole(null);
                 setData(null);
               }}
               className="text-sm px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20"
@@ -145,15 +191,48 @@ export default function ScheduleClient({ initialAuthed }: { initialAuthed: boole
         </div>
       </header>
 
+      <nav className="bg-text-dark px-[5%]">
+        <div className="max-w-[900px] mx-auto flex gap-1">
+          {(['schedule', 'settings'] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => {
+                setTab(t);
+                setError('');
+              }}
+              className={`px-4 py-2.5 text-sm font-semibold rounded-t-lg transition-colors ${
+                tab === t ? 'bg-cloud-dancer text-text-dark' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              {t === 'schedule' ? '📅 Schedule' : '⚙️ Settings'}
+            </button>
+          ))}
+        </div>
+      </nav>
+
       <div className="max-w-[900px] mx-auto px-[5%] pt-6">
-        {error && <ErrorBox>{error}</ErrorBox>}
+        {error && (
+          <div className="sticky top-2 z-30">
+            <ErrorBox>{error}</ErrorBox>
+          </div>
+        )}
         {!data && !error && (
           <p className="text-center py-12 text-text-dark/60">
             <Spinner /> Loading…
           </p>
         )}
 
-        {data && (
+        {data && tab === 'settings' && (
+          <SettingsPanel
+            config={data.config}
+            onSaved={(json) => {
+              setData(json as Schedule);
+            }}
+            onError={setError}
+          />
+        )}
+
+        {data && tab === 'schedule' && (
           <>
             <div className="grid grid-cols-3 gap-3 mb-6">
               <Stat label="Lessons" value={String(booked.length)} />
@@ -161,21 +240,22 @@ export default function ScheduleClient({ initialAuthed }: { initialAuthed: boole
               <Stat label="Total" value={`$${booked.length * data.rate.usd}`} sub={`≈ ${formatRand(zarFor(booked.length, data.rate))}`} />
             </div>
 
-            <p className="text-xs text-text-dark/55 mb-6">
-              The slot next to {MAX_CONSECUTIVE} lessons in a row becomes a break automatically. Release any break to make it
-              bookable again, or tap “Make break” on an open slot.
-            </p>
+            <div className="text-xs text-text-dark/60 mb-6 space-y-1">
+              <p>• After {data.config.maxConsecutive} lessons in a row, the next open slot becomes an automatic break. Release it to make it bookable, or give it a length to turn it into your own break.</p>
+              <p>• Change a break&apos;s length and the open slots after it move to fit. Booked lessons only move when you move them.</p>
+            </div>
 
             <div className="space-y-6">
-              {DAYS.map((day) => {
-                const slots = data.slots.filter((s) => s.dateKey === day.dateKey);
-                const dayBooked = slots.filter((s) => s.booking).length;
+              {dayDefs(data.config).map((day) => {
+                const items = data.items.filter((s) => s.dateKey === day.dateKey);
+                const dayLessons = items.filter((s) => s.kind === 'lesson') as LessonItem[];
+                const dayBooked = dayLessons.filter((s) => s.booking).length;
                 return (
                   <section key={day.dateKey} className="bg-white rounded-2xl shadow-sm overflow-hidden">
                     <div className="px-5 py-3 text-white flex items-baseline justify-between" style={{ backgroundColor: ACCENT }}>
                       <h2 className="font-spartan font-semibold text-lg">{day.label}</h2>
                       <span className="text-sm text-white/80">
-                        {dayBooked}/{slots.length} booked
+                        {dayBooked} booked · {dayLessons.length - dayBooked} open
                       </span>
                     </div>
 
@@ -188,17 +268,22 @@ export default function ScheduleClient({ initialAuthed }: { initialAuthed: boole
                     />
 
                     <ul className="divide-y divide-text-dark/5">
-                      {slots.map((s, i) => {
-                        const prev = slots[i - 1];
-                        const gap = prev && toMin(s.start) - toMin(prev.end) > 5;
+                      {items.map((it, i) => {
+                        const prev = items[i - 1];
+                        const newWindow = prev && prev.windowIndex !== it.windowIndex;
+                        const key = it.kind === 'lesson' ? it.id : `b${it.key}`;
                         return (
-                          <li key={s.id}>
-                            {gap && day.note && (
+                          <li key={key}>
+                            {newWindow && day.note && (
                               <div className="px-5 py-2 text-xs font-semibold text-center" style={{ backgroundColor: accentTint(0.08), color: ACCENT }}>
                                 {day.note}
                               </div>
                             )}
-                            <SlotRow slot={s} busy={busy} act={act} />
+                            {it.kind === 'break' ? (
+                              <BreakRow item={it} busy={busy === key} act={act} />
+                            ) : (
+                              <LessonRow slot={it} busy={busy === key} act={act} freeTargets={freeTargets} days={dayDefs(data.config)} maxConsecutive={data.config.maxConsecutive} />
+                            )}
                           </li>
                         );
                       })}
@@ -212,11 +297,6 @@ export default function ScheduleClient({ initialAuthed }: { initialAuthed: boole
       </div>
     </main>
   );
-}
-
-function toMin(hhmm: string) {
-  const [h, m] = hhmm.split(':').map(Number);
-  return h * 60 + m;
 }
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
@@ -234,9 +314,7 @@ function VenueEditor({ hint, value, busy, onSave }: { hint: string; value: strin
   const dirty = v.trim() !== value;
   return (
     <div className="px-5 py-3 bg-cloud-dancer/60 border-b border-text-dark/5">
-      <label className="block text-[11px] uppercase tracking-widest text-text-dark/50 mb-1">
-        Address students see for this day
-      </label>
+      <label className="block text-[11px] uppercase tracking-widest text-text-dark/50 mb-1">Address students see for this day</label>
       <div className="flex gap-2">
         <input
           value={v}
@@ -254,33 +332,69 @@ function VenueEditor({ hint, value, busy, onSave }: { hint: string; value: strin
   );
 }
 
-function SlotRow({
+function TimeCol({ start, end }: { start: string; end: string }) {
+  return (
+    <div className="w-[74px] shrink-0">
+      <p className="font-spartan font-semibold text-base leading-none">{start}</p>
+      <p className="text-[11px] text-text-dark/45 mt-1">to {end}</p>
+    </div>
+  );
+}
+
+const hatch = { background: 'repeating-linear-gradient(135deg, rgba(255,209,23,0.14) 0 6px, transparent 6px 12px)' };
+
+function BreakRow({ item, busy, act }: { item: BreakItem; busy: boolean; act: Act }) {
+  const key = `b${item.key}`;
+  return (
+    <div className="px-5 py-3 flex items-center gap-3 flex-wrap" style={hatch}>
+      <TimeCol start={item.start} end={item.end} />
+      <p className="flex-1 text-sm text-yellow-800 font-semibold">☕ Break</p>
+      <div className="flex items-center gap-2">
+        <select
+          aria-label="Break length"
+          className={select}
+          value={item.minutes}
+          disabled={busy}
+          onChange={(e) => act(key, { action: 'set-break-length', breakKey: item.key, minutes: Number(e.target.value) })}
+        >
+          {lengthOptions(item.maxMinutes, item.minutes).map((m) => (
+            <option key={m} value={m}>{m} min</option>
+          ))}
+        </select>
+        <button className={btn} style={{ borderColor: ACCENT, color: ACCENT }} disabled={busy} onClick={() => act(key, { action: 'remove-break', breakKey: item.key })}>
+          {busy ? <Spinner /> : 'Remove'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function LessonRow({
   slot,
   busy,
   act,
+  freeTargets,
+  days,
+  maxConsecutive,
 }: {
-  slot: Slot;
-  busy: string | null;
-  act: (key: string, body: Record<string, string>) => void;
+  slot: LessonItem;
+  busy: boolean;
+  act: Act;
+  freeTargets: LessonItem[];
+  days: DayDef[];
+  maxConsecutive: number;
 }) {
-  const [confirm, setConfirm] = useState(false);
-  const [editLoc, setEditLoc] = useState(false);
+  const [mode, setMode] = useState<'none' | 'cancel' | 'move' | 'address'>('none');
   const [loc, setLoc] = useState(slot.booking?.location ?? '');
-  const isBusy = busy === slot.id;
-  const btn = 'text-xs font-semibold px-3 py-1.5 rounded-lg border disabled:opacity-50';
-
-  const time = (
-    <div className="w-[74px] shrink-0">
-      <p className="font-spartan font-semibold text-base leading-none">{slot.start}</p>
-      <p className="text-[11px] text-text-dark/45 mt-1">to {slot.end}</p>
-    </div>
-  );
+  const [target, setTarget] = useState('');
 
   if (slot.booking) {
     const b = slot.booking;
+    const moves = [...b.notes.matchAll(/Moved from (.+?) by (kristen|admin)/g)];
+    const lastMove = moves[moves.length - 1];
     return (
       <div className="px-5 py-3.5 flex gap-3" style={{ backgroundColor: accentTint(0.05) }}>
-        {time}
+        <TimeCol start={slot.start} end={slot.end} />
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-x-2">
             <p className="font-semibold">{b.firstName} {b.surname}</p>
@@ -291,8 +405,10 @@ function SlotRow({
             <a href={waLink(b.phone)} target="_blank" rel="noopener noreferrer" className="hover:underline text-green-700">WhatsApp</a>
             {b.email && <a href={`mailto:${b.email}`} className="hover:underline text-text-dark/60 truncate">{b.email}</a>}
           </div>
-          {b.location && !editLoc && <p className="text-xs text-text-dark/60 mt-1">📍 {b.location}</p>}
-          {editLoc && (
+          {b.location && mode !== 'address' && <p className="text-xs text-text-dark/60 mt-1">📍 {b.location}</p>}
+          {lastMove && <p className="text-xs text-text-dark/50 mt-1">↪ Moved from {lastMove[1]} ({lastMove[2] === 'admin' ? 'admin' : 'Kristen'})</p>}
+
+          {mode === 'address' && (
             <div className="flex gap-2 mt-2">
               <input
                 value={loc}
@@ -303,73 +419,104 @@ function SlotRow({
               <button
                 className={btn}
                 style={{ borderColor: ACCENT, color: ACCENT }}
-                disabled={isBusy}
-                onClick={() => {
-                  act(slot.id, { action: 'set-lesson-location', slotId: slot.id, location: loc.trim() });
-                  setEditLoc(false);
+                disabled={busy}
+                onClick={async () => {
+                  if (await act(slot.id, { action: 'set-lesson-location', slotId: slot.id, location: loc.trim() })) setMode('none');
                 }}
               >
                 Save
               </button>
             </div>
           )}
-          <div className="flex flex-wrap gap-2 mt-2">
-            {!editLoc && (
-              <button className={`${btn} border-text-dark/15 text-text-dark/70`} onClick={() => setEditLoc(true)}>
+
+          {mode === 'move' && (
+            <div className="flex flex-wrap gap-2 mt-2">
+              <select value={target} onChange={(e) => setTarget(e.target.value)} className="flex-1 min-w-0 border border-text-dark/15 rounded-lg px-2 py-1.5 text-sm bg-white">
+                <option value="">Move to…</option>
+                {days.map((d) => {
+                  const opts = freeTargets.filter((t) => t.dateKey === d.dateKey);
+                  if (!opts.length) return null;
+                  return (
+                    <optgroup key={d.dateKey} label={d.label}>
+                      {opts.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {dayLabels(t.dateKey).shortLabel} · {t.start}–{t.end}
+                          {t.state === 'auto-break' ? ' (auto break)' : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
+              </select>
+              <button
+                className={btn}
+                style={{ borderColor: ACCENT, color: ACCENT }}
+                disabled={busy || !target}
+                onClick={async () => {
+                  if (await act(slot.id, { action: 'move-lesson', slotId: slot.id, targetId: target })) setMode('none');
+                }}
+              >
+                {busy ? <Spinner /> : 'Move'}
+              </button>
+              <button className={`${btn} border-text-dark/15`} onClick={() => setMode('none')}>Back</button>
+              <p className="w-full text-[11px] text-text-dark/50">Let {b.firstName} know. Their booking page will show the new time.</p>
+            </div>
+          )}
+
+          {mode === 'cancel' && (
+            <div className="flex gap-2 mt-2">
+              <button className={`${btn} !bg-red-600 border-red-600 text-white`} disabled={busy} onClick={() => act(slot.id, { action: 'cancel-lesson', slotId: slot.id })}>
+                {busy ? <Spinner /> : 'Yes, cancel it'}
+              </button>
+              <button className={`${btn} border-text-dark/15`} onClick={() => setMode('none')}>Keep</button>
+            </div>
+          )}
+
+          {mode === 'none' && (
+            <div className="flex flex-wrap gap-2 mt-2">
+              <button className={btn} style={{ borderColor: ACCENT, color: ACCENT }} onClick={() => setMode('move')}>Move</button>
+              <button className={`${btn} border-text-dark/15 text-text-dark/70`} onClick={() => setMode('address')}>
                 {b.location ? 'Change address' : 'Custom address'}
               </button>
-            )}
-            {!confirm ? (
-              <button className={`${btn} border-red-200 text-red-600`} onClick={() => setConfirm(true)}>
-                Cancel lesson
-              </button>
-            ) : (
-              <>
-                <button className={`${btn} bg-red-600 border-red-600 text-white`} disabled={isBusy} onClick={() => act(slot.id, { action: 'cancel-lesson', slotId: slot.id })}>
-                  {isBusy ? <Spinner /> : 'Yes, cancel it'}
-                </button>
-                <button className={`${btn} border-text-dark/15`} onClick={() => setConfirm(false)}>Keep</button>
-              </>
-            )}
-          </div>
+              <button className={`${btn} border-red-200 text-red-600`} onClick={() => setMode('cancel')}>Cancel lesson</button>
+            </div>
+          )}
         </div>
       </div>
     );
   }
 
-  const isBreak = slot.state === 'break' || slot.state === 'auto-break';
-  const label =
-    slot.state === 'break'
-      ? 'Break (you set this)'
-      : slot.state === 'auto-break'
-        ? `Auto break (after ${MAX_CONSECUTIVE} in a row)`
-        : slot.released
-          ? 'Open (auto break released)'
-          : 'Open';
-
+  const isAuto = slot.state === 'auto-break';
   return (
-    <div
-      className="px-5 py-3 flex items-center gap-3"
-      style={isBreak ? { background: 'repeating-linear-gradient(135deg, rgba(255,209,23,0.14) 0 6px, transparent 6px 12px)' } : undefined}
-    >
-      {time}
-      <p className={`flex-1 text-sm ${isBreak ? 'text-yellow-800 font-semibold' : 'text-text-dark/50'}`}>
-        {isBreak ? '☕ ' : ''}
-        {label}
+    <div className="px-5 py-3 flex items-center gap-3 flex-wrap" style={isAuto ? hatch : undefined}>
+      <TimeCol start={slot.start} end={slot.end} />
+      <p className={`flex-1 text-sm ${isAuto ? 'text-yellow-800 font-semibold' : 'text-text-dark/50'}`}>
+        {isAuto ? `☕ Auto break (after ${maxConsecutive} in a row)` : slot.released ? 'Open (auto break released)' : 'Open'}
       </p>
-      {isBreak ? (
-        <button className={`${btn} bg-white`} style={{ borderColor: ACCENT, color: ACCENT }} disabled={isBusy} onClick={() => act(slot.id, { action: 'release', slotId: slot.id })}>
-          {isBusy ? <Spinner /> : 'Release'}
-        </button>
-      ) : slot.released ? (
-        <button className={`${btn} border-yellow-300 text-yellow-800 bg-white`} disabled={isBusy} onClick={() => act(slot.id, { action: 'unrelease', slotId: slot.id })}>
-          {isBusy ? <Spinner /> : 'Put break back'}
-        </button>
-      ) : (
-        <button className={`${btn} border-yellow-300 text-yellow-800 bg-white`} disabled={isBusy} onClick={() => act(slot.id, { action: 'mark-break', slotId: slot.id })}>
-          {isBusy ? <Spinner /> : 'Make break'}
-        </button>
-      )}
+      <div className="flex items-center gap-2">
+        <select
+          aria-label="Make this a break"
+          className={select}
+          value=""
+          disabled={busy}
+          onChange={(e) => e.target.value && act(slot.id, { action: 'make-break', slotId: slot.id, minutes: Number(e.target.value) })}
+        >
+          <option value="">{isAuto ? 'Set length…' : 'Make break…'}</option>
+          {lengthOptions(slot.maxBreakMinutes).map((m) => (
+            <option key={m} value={m}>{m} min break</option>
+          ))}
+        </select>
+        {isAuto && (
+          <button className={btn} style={{ borderColor: ACCENT, color: ACCENT }} disabled={busy} onClick={() => act(slot.id, { action: 'release', slotId: slot.id })}>
+            {busy ? <Spinner /> : 'Release'}
+          </button>
+        )}
+        {!isAuto && slot.released && (
+          <button className={`${btn} border-yellow-300 text-yellow-800`} disabled={busy} onClick={() => act(slot.id, { action: 'unrelease', slotId: slot.id })}>
+            {busy ? <Spinner /> : 'Put break back'}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

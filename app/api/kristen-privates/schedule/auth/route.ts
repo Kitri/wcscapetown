@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   }
   const token = passcode ? tokenForPasscode(passcode) : null;
   if (!token) return NextResponse.json({ ok: false, error: "That passcode isn't right." }, { status: 401 });
-  const res = NextResponse.json({ ok: true });
+  const res = NextResponse.json({ ok: true, role: token.split(".")[0] });
   res.cookies.set({
     name: KRISTEN_PRIVATES_AUTH_COOKIE,
     value: token,
