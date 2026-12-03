@@ -225,7 +225,6 @@ export default function ScheduleClient({ initialRole }: { initialRole: ActorRole
         {data && tab === 'settings' && (
           <SettingsPanel
             config={data.config}
-            role={data.role}
             onSaved={(json) => {
               setData(json as Schedule);
             }}
