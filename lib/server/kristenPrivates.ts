@@ -20,7 +20,7 @@ import {
   PrivatesConfig,
   PublicSlot,
   RateInfo,
-  buildPlan,
+  buildPlanWithAutoBreaks,
   dayDefs,
   validateConfig,
   lessonState,
@@ -180,7 +180,7 @@ export function breakInputs(d: Derived): BreakInput[] {
 }
 
 export function planFor(d: Derived): { items: PlanItem[]; lessons: PlanLesson[] } {
-  const items = buildPlan(d.config, d.bookings.keys(), breakInputs(d));
+  const items = buildPlanWithAutoBreaks(d.config, d.bookings.keys(), breakInputs(d), d.released);
   return { items, lessons: items.filter((i): i is PlanLesson => i.kind === "lesson") };
 }
 

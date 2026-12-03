@@ -71,12 +71,14 @@ export async function POST(request: Request) {
 
     switch (body.action) {
       case "make-break": {
-        // Turn an open (or auto-break) lesson slot into one of Kristen's breaks.
-        if (!lesson || lesson.booked) return bad("Pick an open slot.");
-        const r = breakEndFor(lesson.dateKey, lesson.startMinutes, Number(body.minutes ?? DEFAULT_BREAK_MINUTES));
+        // Turn an open slot (or an automatic break) into one of Kristen's breaks.
+        const autoBrk = items.find((it) => it.kind === "break" && it.auto && it.key === `auto:${body.slotId}`);
+        const spot = lesson && !lesson.booked ? lesson : autoBrk;
+        if (!spot || !body.slotId) return bad("Pick an open slot.");
+        const r = breakEndFor(spot.dateKey, spot.startMinutes, Number(body.minutes ?? DEFAULT_BREAK_MINUTES));
         if ("error" in r) return bad(r.error!);
-        await Promise.all(activeOpenRows(lesson.id).map((e) => setStatus(e.rowNumber, "cancelled")));
-        await appendRows([{ code: "BREAK", type: "break", dateKey: lesson.dateKey, start: lesson.start, end: r.end, notes: `by ${role}` }]);
+        await Promise.all(activeOpenRows(body.slotId).map((e) => setStatus(e.rowNumber, "cancelled")));
+        await appendRows([{ code: "BREAK", type: "break", dateKey: spot.dateKey, start: spot.start, end: r.end, notes: `by ${role}` }]);
         break;
       }
       case "set-break-length": {
@@ -94,15 +96,17 @@ export async function POST(request: Request) {
       }
       case "release": {
         // Make an automatic break bookable.
-        if (!lesson) return bad("Unknown slot.");
-        if (!d.released.has(lesson.id)) {
-          await appendRows([{ code: "RELEASE", type: "open", dateKey: lesson.dateKey, start: lesson.start, end: lesson.end, notes: `by ${role}` }]);
+        const autoBrk = items.find((it) => it.kind === "break" && it.auto && it.key === `auto:${body.slotId}`);
+        const spot = lesson ?? autoBrk;
+        if (!spot || !body.slotId) return bad("Unknown slot.");
+        if (!d.released.has(body.slotId)) {
+          await appendRows([{ code: "RELEASE", type: "open", dateKey: spot.dateKey, start: spot.start, end: toHHMM(spot.startMinutes + 45), notes: `by ${role}` }]);
         }
         break;
       }
       case "unrelease": {
-        if (!lesson) return bad("Unknown slot.");
-        await Promise.all(activeOpenRows(lesson.id).map((e) => setStatus(e.rowNumber, "cancelled")));
+        if (!body.slotId) return bad("Unknown slot.");
+        await Promise.all(activeOpenRows(body.slotId).map((e) => setStatus(e.rowNumber, "cancelled")));
         break;
       }
       case "cancel-lesson": {

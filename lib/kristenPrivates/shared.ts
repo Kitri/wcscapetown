@@ -10,8 +10,10 @@
 //     lessons after it. Booked lessons never move unless Kristen/admin moves them.
 //   - A break block starts where the next lesson would have started and lasts
 //     `minutes`; the next lesson starts when the break ends.
-//   - After `maxConsecutive` lessons in a row, an open lesson next to the run
-//     becomes an automatic break (unbookable) unless Kristen releases it.
+//   - After `maxConsecutive` lessons in a row, an automatic break of
+//     `autoBreakMinutes` is inserted (open lessons after it shift to fit), and
+//     any other open lesson that would make the run longer can't be booked.
+//     Kristen can release an automatic break or give it her own length.
 
 export const LESSON_MINUTES = 45;
 export const GAP_MINUTES = 5;
@@ -22,16 +24,25 @@ export const MIN_BREAK_MINUTES = 10;
 
 // ── Settings (editable by Kristen on the schedule page) ───────────────────
 
+export type DayEvent = {
+  title: string; // e.g. "All-level class"
+  start: string; // HH:MM
+  end: string; // HH:MM
+  location?: string;
+};
+
 export type DayConfig = {
   dateKey: string; // YYYY-MM-DD
   venueHint: string; // public, shown before an address is set
   windows: Array<[string, string]>; // availability windows, HH:MM local (SAST)
   note?: string; // shown between windows, e.g. "Group intensive 15:00–17:00"
+  events?: DayEvent[]; // Kristen's other commitments that day (not bookable); shown on her schedule
 };
 
 export type PrivatesConfig = {
   rateUsd: number;
   maxConsecutive: number; // lessons in a row before an automatic break; 0 = off
+  autoBreakMinutes: number; // length of an automatic break
   paypal: string; // PayPal email or link shown to students; blank = "Kristen will share"
   days: DayConfig[];
 };
@@ -39,9 +50,18 @@ export type PrivatesConfig = {
 export const DEFAULT_CONFIG: PrivatesConfig = {
   rateUsd: 90,
   maxConsecutive: 4,
+  autoBreakMinutes: 30,
   paypal: "",
   days: [
-    { dateKey: "2026-12-14", venueHint: "Havana Nights (to be confirmed)", windows: [["13:00", "18:00"]] },
+    {
+      dateKey: "2026-12-14",
+      venueHint: "Havana Nights (to be confirmed)",
+      windows: [["13:00", "18:00"]],
+      events: [
+        { title: "All-level class", start: "19:30", end: "20:30", location: "Havana Nights" },
+        { title: "Social", start: "20:30", end: "23:00", location: "Havana Nights" },
+      ],
+    },
     { dateKey: "2026-12-15", venueHint: "Clovelly", windows: [["13:00", "21:00"]] },
     {
       dateKey: "2026-12-16",
@@ -55,6 +75,10 @@ export const DEFAULT_CONFIG: PrivatesConfig = {
     { dateKey: "2026-12-17", venueHint: "Clovelly", windows: [["13:00", "21:00"]] },
   ],
 };
+
+const DEFAULT_CONFIG_EVENTS: Record<string, DayEvent[]> = Object.fromEntries(
+  DEFAULT_CONFIG.days.map((d) => [d.dateKey, d.events ?? []])
+);
 
 export type DayDef = DayConfig & {
   weekday: string; // "Monday"
@@ -143,15 +167,37 @@ export function validateConfig(raw: unknown): PrivatesConfig | { error: string }
       if (toMinutes(windows[i][0]) < toMinutes(windows[i - 1][1]))
         return { error: `${label}: the time windows overlap.` };
     }
+    // Saved settings from before events existed: keep the default events for that date.
+    const rawEvents = Array.isArray(rd.events)
+      ? (rd.events as Record<string, unknown>[])
+      : (DEFAULT_CONFIG_EVENTS[dateKey] ?? []);
+    const events: DayEvent[] = [];
+    for (const ev of rawEvents) {
+      const title = String(ev?.title ?? "").trim().slice(0, 80);
+      const start = String(ev?.start ?? "");
+      const end = String(ev?.end ?? "");
+      if (!title) return { error: `${label}: every commitment needs a name.` };
+      if (!TIME_RE.test(start) || !TIME_RE.test(end) || toMinutes(end) <= toMinutes(start))
+        return { error: `${label}: check the times for “${title}”.` };
+      const clash = windows.find(([a, b]) => toMinutes(start) < toMinutes(b) && toMinutes(a) < toMinutes(end));
+      if (clash) return { error: `${label}: “${title}” (${start}–${end}) overlaps the available time ${clash[0]}–${clash[1]}.` };
+      const location = String(ev?.location ?? "").trim().slice(0, 120);
+      events.push({ title, start, end, ...(location ? { location } : {}) });
+    }
+    events.sort((x, y) => toMinutes(x.start) - toMinutes(y.start));
     days.push({
       dateKey,
       venueHint: String(rd.venueHint ?? "").trim().slice(0, 120),
       note: String(rd.note ?? "").trim().slice(0, 120) || undefined,
       windows,
+      events,
     });
   }
   days.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
-  return { rateUsd, maxConsecutive, paypal, days };
+  const autoBreakMinutes = r.autoBreakMinutes === undefined ? DEFAULT_CONFIG.autoBreakMinutes : Math.round(Number(r.autoBreakMinutes));
+  if (!Number.isFinite(autoBreakMinutes) || autoBreakMinutes < MIN_BREAK_MINUTES || autoBreakMinutes > 120)
+    return { error: `Automatic breaks must be between ${MIN_BREAK_MINUTES} and 120 minutes.` };
+  return { rateUsd, maxConsecutive, autoBreakMinutes, paypal, days };
 }
 
 export function toMinutes(hhmm: string): number {
@@ -177,7 +223,7 @@ export function parseLessonId(id: string): { dateKey: string; start: string; end
 
 // ── Timeline ──────────────────────────────────────────────────────────────
 
-export type BreakInput = { key: string; dateKey: string; start: string; minutes: number };
+export type BreakInput = { key: string; dateKey: string; start: string; minutes: number; auto?: boolean };
 
 export type PlanLesson = {
   kind: "lesson";
@@ -200,6 +246,7 @@ export type PlanBreak = {
   endMinutes: number;
   minutes: number;
   windowIndex: number;
+  auto?: boolean; // an automatic break (not stored); `key` is "auto:<lesson id>"
 };
 
 export type PlanItem = PlanLesson | PlanBreak;
@@ -245,6 +292,7 @@ export function buildDay(day: DayDef, bookedStarts: string[], breaks: BreakInput
         endMinutes: end,
         minutes: b.minutes,
         windowIndex: windowIndexFor(day, start),
+        ...(b.auto ? { auto: true } : {}),
       },
     });
   }
@@ -298,6 +346,58 @@ export function buildPlan(config: PrivatesConfig, bookedIds: Iterable<string>, b
       breaks.filter((b) => b.dateKey === d.dateKey)
     )
   );
+}
+
+/**
+ * Like buildPlan, but inserts an automatic break after every run of
+ * `maxConsecutive` booked lessons, unless Kristen released that spot.
+ */
+export function buildPlanWithAutoBreaks(
+  config: PrivatesConfig,
+  bookedIds: Iterable<string>,
+  breaks: BreakInput[],
+  released: Set<string>
+): PlanItem[] {
+  const booked = [...bookedIds];
+  const auto: BreakInput[] = [];
+  let items = buildPlan(config, booked, breaks);
+  if (config.maxConsecutive <= 0) return items;
+  for (let pass = 0; pass < 50; pass++) {
+    let added = false;
+    for (const day of dayDefs(config)) {
+      const dayItems = items.filter((i) => i.dateKey === day.dateKey);
+      let run = 0;
+      let prevLesson: PlanLesson | null = null;
+      for (let j = 0; j < dayItems.length; j++) {
+        const it = dayItems[j];
+        if (it.kind !== "lesson") {
+          run = 0;
+          prevLesson = null;
+          continue;
+        }
+        const adjacent = !!prevLesson && it.startMinutes - prevLesson.startMinutes === STEP_MINUTES;
+        run = it.booked ? (adjacent ? run + 1 : 1) : 0;
+        prevLesson = it;
+        if (!it.booked || run < config.maxConsecutive) continue;
+
+        // A full run ends here (unless the next lesson continues it).
+        const breakStart = it.startMinutes + STEP_MINUTES;
+        const next = dayItems[j + 1];
+        if (next && next.startMinutes === breakStart && (next.kind === "break" || next.booked)) continue;
+        const spotId = lessonId(day.dateKey, toHHMM(breakStart));
+        if (released.has(spotId) || auto.some((a) => a.key === `auto:${spotId}`)) continue;
+        const limit = maxBreakEnd(config, items, day.dateKey, breakStart);
+        const minutes = Math.min(config.autoBreakMinutes, limit - breakStart);
+        if (minutes < GAP_MINUTES) continue;
+        auto.push({ key: `auto:${spotId}`, dateKey: day.dateKey, start: toHHMM(breakStart), minutes, auto: true });
+        added = true;
+        break; // rebuild before looking further
+      }
+    }
+    if (!added) break;
+    items = buildPlan(config, booked, [...breaks, ...auto]);
+  }
+  return items;
 }
 
 /** Latest a break starting at `startMinutes` may end without hitting a booked lesson or the window end. */

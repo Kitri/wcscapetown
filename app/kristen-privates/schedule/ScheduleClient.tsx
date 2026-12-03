@@ -6,6 +6,8 @@ import { ErrorBox, Spinner } from '@/components/kristen-privates/common';
 import {
   ActorRole,
   DayDef,
+  DayEvent,
+  LESSON_MINUTES,
   LessonState,
   MIN_BREAK_MINUTES,
   PrivatesConfig,
@@ -49,6 +51,7 @@ type BreakItem = {
   minutes: number;
   windowIndex: number;
   maxMinutes: number;
+  auto?: boolean;
 };
 type Item = LessonItem | BreakItem;
 type Schedule = { role: ActorRole; items: Item[]; venues: Record<string, string>; rate: RateInfo; config: PrivatesConfig };
@@ -241,7 +244,7 @@ export default function ScheduleClient({ initialRole }: { initialRole: ActorRole
             </div>
 
             <div className="text-xs text-text-dark/60 mb-6 space-y-1">
-              <p>• After {data.config.maxConsecutive} lessons in a row, the next open slot becomes an automatic break. Release it to make it bookable, or give it a length to turn it into your own break.</p>
+              <p>• After {data.config.maxConsecutive} lessons in a row you get an automatic {data.config.autoBreakMinutes}-min break. Change its length, or release it to keep that time bookable.</p>
               <p>• Change a break&apos;s length and the open slots after it move to fit. Booked lessons only move when you move them.</p>
             </div>
 
@@ -268,25 +271,48 @@ export default function ScheduleClient({ initialRole }: { initialRole: ActorRole
                     />
 
                     <ul className="divide-y divide-text-dark/5">
-                      {items.map((it, i) => {
-                        const prev = items[i - 1];
-                        const newWindow = prev && prev.windowIndex !== it.windowIndex;
-                        const key = it.kind === 'lesson' ? it.id : `b${it.key}`;
-                        return (
-                          <li key={key}>
-                            {newWindow && day.note && (
-                              <div className="px-5 py-2 text-xs font-semibold text-center" style={{ backgroundColor: accentTint(0.08), color: ACCENT }}>
-                                {day.note}
-                              </div>
-                            )}
-                            {it.kind === 'break' ? (
-                              <BreakRow item={it} busy={busy === key} act={act} />
-                            ) : (
-                              <LessonRow slot={it} busy={busy === key} act={act} freeTargets={freeTargets} days={dayDefs(data.config)} maxConsecutive={data.config.maxConsecutive} />
-                            )}
-                          </li>
-                        );
-                      })}
+                      {[
+                        ...items.map((it) => ({ at: it.startMinutes, it })),
+                        ...(day.events ?? []).map((ev) => ({ at: toMin(ev.start), ev })),
+                      ]
+                        .sort((a, b) => a.at - b.at)
+                        .map((row, i, rows) => {
+                          if ('ev' in row) {
+                            return (
+                              <li key={`ev-${row.ev.title}-${row.ev.start}`}>
+                                <EventRow ev={row.ev} />
+                              </li>
+                            );
+                          }
+                          const it = row.it;
+                          const prev = rows
+                            .slice(0, i)
+                            .reverse()
+                            .find((r): r is { at: number; it: Item } => 'it' in r)?.it;
+                          const newWindow = prev && prev.windowIndex !== it.windowIndex;
+                          const key = it.kind === 'lesson' ? it.id : `b${it.key}`;
+                          return (
+                            <li key={key}>
+                              {newWindow && day.note && (
+                                <div className="px-5 py-2 text-xs font-semibold text-center" style={{ backgroundColor: accentTint(0.08), color: ACCENT }}>
+                                  {day.note}
+                                </div>
+                              )}
+                              {it.kind === 'break' ? (
+                                <BreakRow item={it} busy={busy === key} act={act} maxConsecutive={data.config.maxConsecutive} />
+                              ) : (
+                                <LessonRow
+                                  slot={it}
+                                  busy={busy === key}
+                                  act={act}
+                                  freeTargets={freeTargets}
+                                  days={dayDefs(data.config)}
+                                  maxConsecutive={data.config.maxConsecutive}
+                                />
+                              )}
+                            </li>
+                          );
+                        })}
                     </ul>
                   </section>
                 );
@@ -296,6 +322,23 @@ export default function ScheduleClient({ initialRole }: { initialRole: ActorRole
         )}
       </div>
     </main>
+  );
+}
+
+function toMin(hhmm: string) {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+function EventRow({ ev }: { ev: DayEvent }) {
+  return (
+    <div className="px-5 py-3 flex items-center gap-3" style={{ backgroundColor: 'rgba(139,92,246,0.08)' }}>
+      <TimeCol start={ev.start} end={ev.end} />
+      <div className="flex-1">
+        <p className="text-sm font-semibold text-purple-800">📌 {ev.title}</p>
+        {ev.location && <p className="text-xs text-purple-900/60">📍 {ev.location}</p>}
+      </div>
+    </div>
   );
 }
 
@@ -343,27 +386,47 @@ function TimeCol({ start, end }: { start: string; end: string }) {
 
 const hatch = { background: 'repeating-linear-gradient(135deg, rgba(255,209,23,0.14) 0 6px, transparent 6px 12px)' };
 
-function BreakRow({ item, busy, act }: { item: BreakItem; busy: boolean; act: Act }) {
+function BreakRow({ item, busy, act, maxConsecutive }: { item: BreakItem; busy: boolean; act: Act; maxConsecutive: number }) {
   const key = `b${item.key}`;
+  const lessonId = item.auto ? item.key.slice('auto:'.length) : '';
   return (
     <div className="px-5 py-3 flex items-center gap-3 flex-wrap" style={hatch}>
       <TimeCol start={item.start} end={item.end} />
-      <p className="flex-1 text-sm text-yellow-800 font-semibold">☕ Break</p>
+      <div className="flex-1 min-w-[90px]">
+        <p className="text-sm text-yellow-800 font-semibold">☕ {item.auto ? 'Auto break' : 'Break'}</p>
+        {item.auto && <p className="text-[11px] text-yellow-900/60">after {maxConsecutive} in a row</p>}
+      </div>
       <div className="flex items-center gap-2">
         <select
           aria-label="Break length"
           className={select}
           value={item.minutes}
           disabled={busy}
-          onChange={(e) => act(key, { action: 'set-break-length', breakKey: item.key, minutes: Number(e.target.value) })}
+          onChange={(e) =>
+            item.auto
+              ? act(key, { action: 'make-break', slotId: lessonId, minutes: Number(e.target.value) })
+              : act(key, { action: 'set-break-length', breakKey: item.key, minutes: Number(e.target.value) })
+          }
         >
           {lengthOptions(item.maxMinutes, item.minutes).map((m) => (
             <option key={m} value={m}>{m} min</option>
           ))}
         </select>
-        <button className={btn} style={{ borderColor: ACCENT, color: ACCENT }} disabled={busy} onClick={() => act(key, { action: 'remove-break', breakKey: item.key })}>
-          {busy ? <Spinner /> : 'Remove'}
-        </button>
+        {/* Releasing only helps if a lesson fits before the next booking */}
+        {(!item.auto || item.maxMinutes >= LESSON_MINUTES) && (
+          <button
+            className={btn}
+            style={{ borderColor: ACCENT, color: ACCENT }}
+            disabled={busy}
+            onClick={() =>
+              item.auto
+                ? act(key, { action: 'release', slotId: lessonId })
+                : act(key, { action: 'remove-break', breakKey: item.key })
+            }
+          >
+            {busy ? <Spinner /> : item.auto ? 'Release' : 'Remove'}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -491,7 +554,7 @@ function LessonRow({
     <div className="px-5 py-3 flex items-center gap-3 flex-wrap" style={isAuto ? hatch : undefined}>
       <TimeCol start={slot.start} end={slot.end} />
       <p className={`flex-1 text-sm ${isAuto ? 'text-yellow-800 font-semibold' : 'text-text-dark/50'}`}>
-        {isAuto ? `☕ Auto break (after ${maxConsecutive} in a row)` : slot.released ? 'Open (auto break released)' : 'Open'}
+        {isAuto ? `☕ Not bookable (would make ${maxConsecutive + 1} in a row)` : slot.released ? 'Open (auto break released)' : 'Open'}
       </p>
       <div className="flex items-center gap-2">
         <select

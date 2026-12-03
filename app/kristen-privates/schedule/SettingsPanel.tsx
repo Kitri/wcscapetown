@@ -109,6 +109,7 @@ export default function SettingsPanel({
                     <span className="block text-xs text-text-dark/55">
                       {day.windows.map(([a, b]) => `${a}–${b}`).join(', ')} · {fits} lesson{fits === 1 ? '' : 's'}
                       {day.venueHint ? ` · ${day.venueHint}` : ''}
+                      {day.events?.length ? ` · ${day.events.map((ev) => ev.title || 'commitment').join(', ')}` : ''}
                     </span>
                   </span>
                   <span className="text-text-dark/40">{isOpen ? '▲' : '▼'}</span>
@@ -177,6 +178,67 @@ export default function SettingsPanel({
                     </div>
 
                     <div>
+                      <label className={label}>Other commitments (not bookable, e.g. classes or socials)</label>
+                      <div className="space-y-2">
+                        {(day.events ?? []).map((ev, e) => (
+                          <div key={e} className="rounded-lg border border-text-dark/10 p-2 space-y-2">
+                            <div className="flex gap-2">
+                              <input
+                                className={input}
+                                value={ev.title}
+                                placeholder="e.g. All-level class"
+                                onChange={(x) => updateDay(i, (d) => void (d.events![e].title = x.target.value))}
+                              />
+                              <button
+                                type="button"
+                                aria-label="Remove commitment"
+                                className="text-red-500 text-sm px-2"
+                                onClick={() => updateDay(i, (d) => void d.events!.splice(e, 1))}
+                              >
+                                ✕
+                              </button>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="time"
+                                step={300}
+                                className={`${input} !w-auto`}
+                                value={ev.start}
+                                onChange={(x) => updateDay(i, (d) => void (d.events![e].start = x.target.value))}
+                              />
+                              <span className="text-text-dark/50">to</span>
+                              <input
+                                type="time"
+                                step={300}
+                                className={`${input} !w-auto`}
+                                value={ev.end}
+                                onChange={(x) => updateDay(i, (d) => void (d.events![e].end = x.target.value))}
+                              />
+                              <input
+                                className={`${input} !w-auto flex-1 min-w-[140px]`}
+                                value={ev.location ?? ''}
+                                placeholder="Where (optional)"
+                                onChange={(x) => updateDay(i, (d) => void (d.events![e].location = x.target.value))}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="mt-2 text-xs font-semibold"
+                        style={{ color: ACCENT }}
+                        onClick={() =>
+                          updateDay(i, (d) => {
+                            (d.events ??= []).push({ title: '', start: '19:00', end: '20:00', location: d.venueHint });
+                          })
+                        }
+                      >
+                        + Add a commitment
+                      </button>
+                    </div>
+
+                    <div>
                       <label className={label}>Note between time windows (optional)</label>
                       <input
                         className={input}
@@ -225,7 +287,7 @@ export default function SettingsPanel({
       <Section
         id="breaks"
         title="Automatic breaks"
-        summary={draft.maxConsecutive > 0 ? `after ${draft.maxConsecutive} in a row` : 'off'}
+        summary={draft.maxConsecutive > 0 ? `${draft.autoBreakMinutes} min after ${draft.maxConsecutive} in a row` : 'off'}
         open={open}
         setOpen={setOpen}
       >
@@ -241,9 +303,19 @@ export default function SettingsPanel({
           />
           <span className="text-xs text-text-dark/60">0 turns automatic breaks off.</span>
         </div>
+        <label className={`${label} mt-4`}>Length of an automatic break</label>
+        <select
+          className={`${input} !w-auto`}
+          value={draft.autoBreakMinutes}
+          onChange={(e) => update((c) => void (c.autoBreakMinutes = Number(e.target.value)))}
+        >
+          {Array.from({ length: 23 }, (_, i) => 10 + i * 5).map((m) => (
+            <option key={m} value={m}>{m} min</option>
+          ))}
+        </select>
         <p className="text-xs text-text-dark/60 mt-2">
-          The open slot right after (or before) that many lessons in a row can&apos;t be booked. You can still release it or
-          change its length on the Schedule tab.
+          After that many lessons in a row, a break of this length is added and the open times after it move to fit.
+          You can still change or release any single automatic break on the Schedule tab.
         </p>
       </Section>
 
