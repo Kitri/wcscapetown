@@ -11,6 +11,7 @@ import {
   setStatus,
 } from "@/lib/server/kristenPrivates";
 import { logError, logInfo } from "@/lib/blobLogger";
+import { sendBookingEmail } from "@/lib/server/kristenPrivatesEmail";
 import {
   MAX_SLOTS_PER_BOOKING,
   findUnbookable,
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
 
-  const contact = parseContact(data);
+  const contact = parseContact(data, { requireEmail: true });
   if ("error" in contact) return NextResponse.json(contact, { status: 400 });
   const ids = parseSlotIds(data.slots, MAX_SLOTS_PER_BOOKING);
   if ("error" in ids) return NextResponse.json(ids, { status: 400 });
@@ -67,7 +68,8 @@ export async function POST(request: Request) {
     }
 
     logInfo("kristen_privates_book", "Booked", { code, slots }).catch(console.error);
-    return NextResponse.json({ ok: true, code });
+    const emailed = await sendBookingEmail(code, "confirmed");
+    return NextResponse.json({ ok: true, code, emailed });
   } catch (err) {
     logError("kristen_privates_book", "Booking failed", {}, err instanceof Error ? err : new Error(String(err))).catch(console.error);
     return NextResponse.json({ error: "Something went wrong saving your booking. Please try again." }, { status: 500 });

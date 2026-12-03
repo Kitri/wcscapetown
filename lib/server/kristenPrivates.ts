@@ -219,7 +219,7 @@ export function locationFor(d: Derived, row: Entry): string {
   const venue = d.venues.get(row.dateKey)?.location;
   if (venue) return venue;
   const day = dayDefs(d.config).find((x) => x.dateKey === row.dateKey);
-  return `${day?.venueHint ?? "Cape Town"}. The full address will be shared here closer to the time.`;
+  return `${day?.venueHint ?? "Cape Town"}. The full address will be shared on your booking page closer to the time.`;
 }
 
 // ── Writes ────────────────────────────────────────────────────────────────
@@ -309,7 +309,10 @@ export function generateCode(existing: Set<string>): string {
 
 export type Contact = { firstName: string; surname: string; phone: string; email: string };
 
-export function parseContact(data: Record<string, unknown>): Contact | { error: string } {
+export function parseContact(
+  data: Record<string, unknown>,
+  opts: { requireEmail?: boolean } = {}
+): Contact | { error: string } {
   const str = (v: unknown, max = 100) => (typeof v === "string" ? v.trim().slice(0, max) : "");
   const firstName = str(data.firstName);
   const surname = str(data.surname);
@@ -321,6 +324,7 @@ export function parseContact(data: Record<string, unknown>): Contact | { error: 
   if (!/^[+\d\s()-]+$/.test(phone) || digits.length < 9 || digits.length > 15) {
     return { error: "Please add a valid cellphone number so Kristen can reach you." };
   }
+  if (!email && opts.requireEmail) return { error: "Please add your email so we can send you your booking code." };
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { error: "That email address doesn't look right." };
   }

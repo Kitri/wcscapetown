@@ -450,7 +450,7 @@ function EditBooking({ booking, onClose, onSaved }: { booking: Booking; onClose:
             {removed.length > 0 && <p><strong>Removing:</strong> {removed.map(slotLabel).join('; ')}</p>}
           </div>
         )}
-        <ContactFields value={contact} onChange={setContact} />
+        <ContactFields value={contact} onChange={setContact} requireEmail={!!booking.email} />
         {error && <ErrorBox>{error}</ErrorBox>}
         <div className="flex gap-3">
           <button type="submit" disabled={busy} className="flex-1 text-white py-3.5 rounded-lg font-semibold disabled:opacity-60" style={{ backgroundColor: ACCENT }}>

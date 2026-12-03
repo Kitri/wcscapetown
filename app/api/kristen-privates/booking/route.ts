@@ -15,6 +15,7 @@ import {
   setStatus,
 } from "@/lib/server/kristenPrivates";
 import { logError, logInfo } from "@/lib/blobLogger";
+import { sendBookingEmail } from "@/lib/server/kristenPrivatesEmail";
 import {
   dayLabels,
   MAX_SLOTS_PER_BOOKING,
@@ -144,6 +145,15 @@ export async function PUT(request: Request) {
     );
 
     logInfo("kristen_privates_edit", "Edited", { code, add, remove: remove.map((r) => r.slotId) }).catch(console.error);
+    const contactChanged = mine.some(
+      (r) => r.firstName !== contact.firstName || r.surname !== contact.surname || r.phone !== contact.phone || r.email !== contact.email
+    );
+    const changes = [
+      ...add.map((id) => `Added ${slotLabel(id)}`),
+      ...remove.map((r) => `Cancelled ${slotLabel(r.slotId)}`),
+      ...(contactChanged ? ["Your contact details were updated"] : []),
+    ];
+    if (changes.length) await sendBookingEmail(code, "updated", changes);
     return NextResponse.json({ ok: true, code });
   } catch (err) {
     return fail("kristen_privates_edit", err);
@@ -164,6 +174,7 @@ export async function DELETE(request: Request) {
     if (mine.length === 0) return NextResponse.json(NOT_FOUND, { status: 404 });
     await Promise.all(mine.map((r) => setStatus(r.rowNumber, "cancelled")));
     logInfo("kristen_privates_cancel", "Cancelled", { code }).catch(console.error);
+    await sendBookingEmail(code, "cancelled", mine.map((r) => `Cancelled ${slotLabel(r.slotId)}`));
     return NextResponse.json({ ok: true });
   } catch (err) {
     return fail("kristen_privates_cancel", err);

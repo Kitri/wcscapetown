@@ -12,8 +12,10 @@ import {
   setStatus,
   setTimes,
 } from "@/lib/server/kristenPrivates";
+import { sendBookingEmail } from "@/lib/server/kristenPrivatesEmail";
 import {
   DEFAULT_BREAK_MINUTES,
+  slotLabel,
   MIN_BREAK_MINUTES,
   maxBreakEnd,
   toHHMM,
@@ -107,6 +109,9 @@ export async function POST(request: Request) {
         const b = lesson && d.bookings.get(lesson.id);
         if (!b) return bad("That slot isn't booked.");
         await setStatus(b.rowNumber, `cancelled by ${role}`);
+        await sendBookingEmail(b.code, "updated", [
+          `${role === "kristen" ? "Kristen" : "The organisers"} cancelled your ${slotLabel(lesson.id)} lesson.`,
+        ]);
         break;
       }
       case "move-lesson": {
@@ -116,6 +121,9 @@ export async function POST(request: Request) {
         if (!target || target.booked) return bad("That time isn't free any more. Refresh and try again.");
         await setTimes(b.rowNumber, target.dateKey, target.start, target.end);
         await setNotes(b.rowNumber, moveNote(b.notes, lesson.id, role));
+        await sendBookingEmail(b.code, "updated", [
+          `${role === "kristen" ? "Kristen" : "The organisers"} moved your ${slotLabel(lesson.id)} lesson to ${slotLabel(target.id)}.`,
+        ]);
         break;
       }
       case "set-lesson-location": {

@@ -23,7 +23,7 @@ export default function BookingClient() {
   const [contact, setContact] = useState<Contact>(emptyContact);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [done, setDone] = useState<{ code: string; slots: string[] } | null>(null);
+  const [done, setDone] = useState<{ code: string; slots: string[]; emailed: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
   const formRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -63,7 +63,7 @@ export default function BookingClient() {
         }
         return;
       }
-      setDone({ code: data.code, slots: sortSlotIds([...selected]) });
+      setDone({ code: data.code, slots: sortSlotIds([...selected]), emailed: !!data.emailed });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
       setError('Something went wrong. Please try again.');
@@ -82,7 +82,10 @@ export default function BookingClient() {
               <span className="text-2xl" style={{ color: ACCENT }}>✓</span>
             </div>
             <h1 className="font-spartan font-bold text-2xl mb-2">You&apos;re booked, {contact.firstName}!</h1>
-            <p className="text-text-dark/70 mb-6">Save your booking code. You&apos;ll need it to view, change or cancel your lessons.</p>
+            <p className="text-text-dark/70 mb-6">
+              {done.emailed ? <>We&apos;ve emailed your booking code to {contact.email}. </> : <>Save your booking code. </>}
+              You&apos;ll need it to view, change or cancel your lessons.
+            </p>
 
             <div className="rounded-xl p-5 mb-3" style={{ backgroundColor: accentTint(0.08), border: `2px dashed ${accentTint(0.4)}` }}>
               <p className="text-xs uppercase tracking-widest text-text-dark/50 mb-1">Your booking code</p>

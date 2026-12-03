@@ -48,7 +48,15 @@ export function useAvailability(code?: string) {
 const inputClass =
   'w-full border-2 border-text-dark/15 rounded-lg px-4 py-3 focus:outline-none focus:border-[#1C8AD1] transition-colors';
 
-export function ContactFields({ value, onChange }: { value: Contact; onChange: (c: Contact) => void }) {
+export function ContactFields({
+  value,
+  onChange,
+  requireEmail = true,
+}: {
+  value: Contact;
+  onChange: (c: Contact) => void;
+  requireEmail?: boolean;
+}) {
   const set = (k: keyof Contact) => (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...value, [k]: e.target.value });
   return (
     <div className="space-y-4">
@@ -76,8 +84,19 @@ export function ContactFields({ value, onChange }: { value: Contact; onChange: (
         <p className="text-xs text-text-dark/55 mt-1">Only Kristen sees this, in case she needs to move a lesson. WhatsApp-friendly is best.</p>
       </div>
       <div>
-        <label className="block text-sm font-semibold mb-1">Email <span className="font-normal text-text-dark/50">(optional)</span></label>
-        <input type="email" value={value.email} onChange={set('email')} className={inputClass} placeholder="jane@example.com" autoComplete="email" />
+        <label className="block text-sm font-semibold mb-1">
+          Email {requireEmail ? '*' : <span className="font-normal text-text-dark/50">(optional)</span>}
+        </label>
+        <input
+          type="email"
+          required={requireEmail}
+          value={value.email}
+          onChange={set('email')}
+          className={inputClass}
+          placeholder="jane@example.com"
+          autoComplete="email"
+        />
+        <p className="text-xs text-text-dark/55 mt-1">We&apos;ll email you your booking code, and again if anything changes.</p>
       </div>
     </div>
   );
