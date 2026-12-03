@@ -153,3 +153,33 @@ export async function deleteSheetRowByNumber(
     throw error;
   }
 }
+
+/**
+ * Makes sure a tab exists in the spreadsheet; creates it with a header row if not.
+ */
+export async function ensureSheetTab(
+  spreadsheetId: string,
+  sheetName: string,
+  headers: string[]
+): Promise<void> {
+  try {
+    await getSheetIdByName(spreadsheetId, sheetName);
+    return;
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.startsWith("Sheet not found")) throw error;
+  }
+
+  const res = await sheets.spreadsheets.batchUpdate({
+    spreadsheetId,
+    requestBody: {
+      requests: [{ addSheet: { properties: { title: sheetName, gridProperties: { frozenRowCount: 1 } } } }],
+    },
+  });
+  const newId = res.data.replies?.[0]?.addSheet?.properties?.sheetId;
+  if (typeof newId === "number") {
+    const map = sheetIdCache.get(spreadsheetId) ?? new Map<string, number>();
+    map.set(sheetName, newId);
+    sheetIdCache.set(spreadsheetId, map);
+  }
+  await updateSheetValues(spreadsheetId, `'${sheetName}'!A1`, [headers]);
+}

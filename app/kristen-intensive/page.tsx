@@ -2,6 +2,7 @@
 
 import { useState, useRef } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import Header from '@/components/Header';
 
 type Role = 'Lead' | 'Follow' | '';
@@ -249,6 +250,26 @@ export default function KristenIntensive() {
                 </div>
               ))}
             </div>
+          </div>
+        </section>
+
+        {/* ── Private lessons ────────────────────────────────────────────────── */}
+        <section className="px-[5%] py-[48px] bg-text-dark text-white">
+          <div className="max-w-[900px] mx-auto flex flex-col md:flex-row md:items-center gap-6 md:gap-10">
+            <div className="flex-1">
+              <p className="text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: ACCENT }}>Want one-on-one time?</p>
+              <h2 className="font-spartan font-semibold text-[26px] md:text-[32px] leading-tight mb-2">Book a private lesson with Kristen</h2>
+              <p className="text-white/70">
+                45-minute privates, 14–17 December. $90 per lesson, paid directly to Kristen in cash or via PayPal.
+              </p>
+            </div>
+            <Link
+              href="/kristen-privates"
+              className="shrink-0 text-center text-white px-7 py-4 rounded-lg font-semibold hover:-translate-y-0.5 hover:shadow-xl transition-all"
+              style={{ backgroundColor: ACCENT }}
+            >
+              See available slots →
+            </Link>
           </div>
         </section>
 

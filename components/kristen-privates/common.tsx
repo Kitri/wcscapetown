@@ -1,0 +1,120 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import {
+  PublicSlot,
+  RateInfo,
+  formatDuration,
+  formatRand,
+  zarFor,
+} from '@/lib/kristenPrivates/shared';
+import { ACCENT } from './SlotPicker';
+
+export type Contact = { firstName: string; surname: string; phone: string; email: string };
+export const emptyContact: Contact = { firstName: '', surname: '', phone: '', email: '' };
+
+export function useAvailability(code?: string) {
+  const [slots, setSlots] = useState<PublicSlot[] | null>(null);
+  const [rate, setRate] = useState<RateInfo | null>(null);
+  const [error, setError] = useState('');
+
+  const reload = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/kristen-privates/availability${code ? `?code=${encodeURIComponent(code)}` : ''}`, {
+        cache: 'no-store',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setSlots(data.slots);
+      setRate(data.rate);
+      setError('');
+      return data.slots as PublicSlot[];
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'Couldn’t load availability.');
+      return null;
+    }
+  }, [code]);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  return { slots, rate, error, reload };
+}
+
+const inputClass =
+  'w-full border-2 border-text-dark/15 rounded-lg px-4 py-3 focus:outline-none focus:border-[#1C8AD1] transition-colors';
+
+export function ContactFields({ value, onChange }: { value: Contact; onChange: (c: Contact) => void }) {
+  const set = (k: keyof Contact) => (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...value, [k]: e.target.value });
+  return (
+    <div className="space-y-4">
+      <div className="grid sm:grid-cols-2 gap-4">
+        <div>
+          <label className="block text-sm font-semibold mb-1">First name *</label>
+          <input required value={value.firstName} onChange={set('firstName')} className={inputClass} placeholder="Jane" autoComplete="given-name" />
+        </div>
+        <div>
+          <label className="block text-sm font-semibold mb-1">Surname *</label>
+          <input required value={value.surname} onChange={set('surname')} className={inputClass} placeholder="Smith" autoComplete="family-name" />
+        </div>
+      </div>
+      <div>
+        <label className="block text-sm font-semibold mb-1">Cellphone number *</label>
+        <input
+          required
+          type="tel"
+          value={value.phone}
+          onChange={set('phone')}
+          className={inputClass}
+          placeholder="082 123 4567"
+          autoComplete="tel"
+        />
+        <p className="text-xs text-text-dark/55 mt-1">Only Kristen sees this, in case she needs to move a lesson. WhatsApp-friendly is best.</p>
+      </div>
+      <div>
+        <label className="block text-sm font-semibold mb-1">Email <span className="font-normal text-text-dark/50">(optional)</span></label>
+        <input type="email" value={value.email} onChange={set('email')} className={inputClass} placeholder="jane@example.com" autoComplete="email" />
+      </div>
+    </div>
+  );
+}
+
+export function PriceLine({ lessons, rate }: { lessons: number; rate: RateInfo | null }) {
+  if (lessons === 0) return <span>No lessons selected</span>;
+  return (
+    <span>
+      <strong>
+        {lessons} lesson{lessons === 1 ? '' : 's'}
+      </strong>{' '}
+      · {formatDuration(lessons)} · <strong>${lessons * (rate?.usd ?? 90)}</strong>
+      {rate && <span className="opacity-75"> (≈ {formatRand(zarFor(lessons, rate))})</span>}
+    </span>
+  );
+}
+
+export function PaymentNote({ rate }: { rate: RateInfo | null }) {
+  return (
+    <div className="rounded-xl p-4 text-sm space-y-1.5" style={{ backgroundColor: 'rgba(28,138,209,0.08)' }}>
+      <p className="font-semibold" style={{ color: ACCENT }}>
+        💳 Paying Kristen
+      </p>
+      <p className="text-text-dark/80">
+        $90 per 45-minute lesson{rate ? `, about ${formatRand(rate.zarRounded)} at today’s rate` : ''}. You pay Kristen
+        directly, not WCS Cape Town:
+      </p>
+      <ul className="text-text-dark/80 list-disc pl-5">
+        <li>Cash in rand (the equivalent on the day), or</li>
+        <li>PayPal (Kristen will share her details)</li>
+      </ul>
+    </div>
+  );
+}
+
+export function Spinner() {
+  return <span className="inline-block animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full align-[-2px]" />;
+}
+
+export function ErrorBox({ children }: { children: React.ReactNode }) {
+  return <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-red-700 text-sm mb-4">{children}</div>;
+}
