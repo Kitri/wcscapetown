@@ -10,7 +10,7 @@
 import { logError } from "@/lib/blobLogger";
 import { DEFAULT_FROM, DEFAULT_REPLY_TO, escapeHtml, sendEmail, siteUrl } from "./email";
 import { Derived, Entry, bookingRowsForCode, derive, getRateInfo, loadEntries, locationFor } from "./kristenPrivates";
-import { dayLabels, formatRand, sortSlotIds, zarFor } from "@/lib/kristenPrivates/shared";
+import { dayLabels, formatMinutes, formatRand, priceUsd, priceZar, sortSlotIds } from "@/lib/kristenPrivates/shared";
 
 const FROM = process.env.KRISTEN_PRIVATES_FROM ?? DEFAULT_FROM;
 const REPLY_TO = process.env.KRISTEN_PRIVATES_REPLY_TO ?? DEFAULT_REPLY_TO;
@@ -78,7 +78,10 @@ function render(
   }
 
   const n = active.length;
-  const total = n ? `${n} lesson${n === 1 ? "" : "s"} · $${n * rate.usd} (about ${formatRand(zarFor(n, rate))})` : "";
+  const mins = active.map((r) => r.minutes);
+  const total = n
+    ? `${n} lesson${n === 1 ? "" : "s"} · ${formatMinutes(mins.reduce((a, b) => a + b, 0))} · $${priceUsd(mins, rate)} (about ${formatRand(priceZar(mins, rate))})`
+    : "";
   const paypal = d.config.paypal ? `PayPal: ${d.config.paypal}` : "PayPal (Kristen will share her details)";
 
   // ── Plain text

@@ -15,7 +15,9 @@ import {
 import { sendBookingEmail } from "@/lib/server/kristenPrivatesEmail";
 import {
   DEFAULT_BREAK_MINUTES,
+  GAP_MINUTES,
   slotLabel,
+  toMinutes,
   MIN_BREAK_MINUTES,
   maxBreakEnd,
   toHHMM,
@@ -27,6 +29,7 @@ type Body = {
   action?: string;
   slotId?: string; // a lesson id, e.g. 2026-12-15_13:00
   targetId?: string; // lesson id to move to
+  start?: string; // set-lesson-time: HH:MM
   breakKey?: string; // row number of a break
   minutes?: number;
   dateKey?: string;
@@ -114,20 +117,69 @@ export async function POST(request: Request) {
         if (!b) return bad("That slot isn't booked.");
         await setStatus(b.rowNumber, `cancelled by ${role}`);
         await sendBookingEmail(b.code, "updated", [
-          `${role === "kristen" ? "Kristen" : "The organisers"} cancelled your ${slotLabel(lesson.id)} lesson.`,
+          `${role === "kristen" ? "Kristen" : "The organisers"} cancelled your ${slotLabel(lesson.id, b.minutes)} lesson.`,
         ]);
         break;
       }
-      case "move-lesson": {
+      case "move-lesson":
+      case "set-lesson-time": {
+        // Move a booked lesson to an open slot (move-lesson), or to any start time and
+        // length inside the day's available times (set-lesson-time).
         const b = lesson && d.bookings.get(lesson.id);
         if (!b || !lesson) return bad("That slot isn't booked.");
-        const target = lessons.find((l) => l.id === body.targetId);
-        if (!target || target.booked) return bad("That time isn't free any more. Refresh and try again.");
-        await setTimes(b.rowNumber, target.dateKey, target.start, target.end);
-        await setNotes(b.rowNumber, moveNote(b.notes, lesson.id, role));
-        await sendBookingEmail(b.code, "updated", [
-          `${role === "kristen" ? "Kristen" : "The organisers"} moved your ${slotLabel(lesson.id)} lesson to ${slotLabel(target.id)}.`,
-        ]);
+        let dateKey: string, start: string, minutes: number;
+        if (body.action === "move-lesson") {
+          const target = lessons.find((l) => l.id === body.targetId);
+          if (!target || target.booked) return bad("That time isn't free any more. Refresh and try again.");
+          dateKey = target.dateKey;
+          start = target.start;
+          minutes = b.minutes;
+        } else {
+          dateKey = String(body.dateKey ?? "");
+          start = String(body.start ?? "");
+          minutes = Math.round(Number(body.minutes));
+          if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start)) return bad("Pick a start time.");
+          if (!Number.isFinite(minutes) || minutes < 15 || minutes > 180) return bad("Pick a lesson length.");
+        }
+        const day = d.config.days.find((x) => x.dateKey === dateKey);
+        if (!day) return bad("Pick one of Kristen's days.");
+        const s0 = toMinutes(start);
+        const e0 = s0 + minutes;
+        if (!day.windows.some(([a, z]) => s0 >= toMinutes(a) && e0 <= toMinutes(z))) {
+          return bad(
+            `${toHHMM(s0)}–${toHHMM(e0)} is outside Kristen's available times that day (${day.windows
+              .map(([a, z]) => `${a}–${z}`)
+              .join(", ")}). Widen them in Settings first if you need to.`
+          );
+        }
+        // Clashes: other lessons (with the 5-min changeover) and Kristen's own breaks.
+        for (const [otherId, other] of d.bookings) {
+          if (other.rowNumber === b.rowNumber || other.dateKey !== dateKey) continue;
+          const os = toMinutes(other.start);
+          const oe = os + other.minutes;
+          if (s0 < oe + GAP_MINUTES && os < e0 + GAP_MINUTES) {
+            return bad(`That clashes with ${other.firstName}'s lesson (${slotLabel(otherId, other.minutes)}). Move that one first.`);
+          }
+        }
+        for (const br of d.breaks) {
+          if (br.dateKey !== dateKey) continue;
+          const bs = toMinutes(br.start);
+          const be = toMinutes(br.end);
+          if (s0 < be && bs < e0) return bad(`That overlaps your break at ${br.start}–${br.end}. Remove or shorten it first.`);
+        }
+        const fromLabel = slotLabel(lesson.id, b.minutes);
+        const end = toHHMM(e0);
+        await setTimes(b.rowNumber, dateKey, start, end);
+        const toLabel = slotLabel(`${dateKey}_${start}`, minutes);
+        if (fromLabel !== toLabel) {
+          if (dateKey !== b.dateKey || start !== b.start) await setNotes(b.rowNumber, moveNote(b.notes, fromLabel, role));
+          const who = role === "kristen" ? "Kristen" : "The organisers";
+          await sendBookingEmail(b.code, "updated", [
+            dateKey === b.dateKey && start === b.start
+              ? `${who} changed your ${fromLabel} lesson to ${minutes} minutes (${toLabel}).`
+              : `${who} moved your ${fromLabel} lesson to ${toLabel}.`,
+          ]);
+        }
         break;
       }
       case "set-lesson-location": {

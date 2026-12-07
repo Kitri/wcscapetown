@@ -16,7 +16,8 @@ import {
   dayDefs,
   dayLabels,
   formatRand,
-  zarFor,
+  priceUsd,
+  priceZar,
 } from '@/lib/kristenPrivates/shared';
 import SettingsPanel from './SettingsPanel';
 
@@ -27,6 +28,7 @@ type LessonItem = {
   start: string;
   end: string;
   startMinutes: number;
+  minutes: number;
   windowIndex: number;
   state: LessonState;
   released: boolean;
@@ -276,7 +278,11 @@ export default function ScheduleClient({ initialRole }: { initialRole: ActorRole
             <div className="grid grid-cols-3 gap-3 mb-6">
               <Stat label="Lessons" value={String(booked.length)} />
               <Stat label="Students" value={String(students)} />
-              <Stat label="Total" value={`$${booked.length * data.rate.usd}`} sub={`≈ ${formatRand(zarFor(booked.length, data.rate))}`} />
+              <Stat
+                label="Total"
+                value={`$${priceUsd(booked.map((b) => b.minutes), data.rate)}`}
+                sub={`≈ ${formatRand(priceZar(booked.map((b) => b.minutes), data.rate))}`}
+              />
             </div>
 
             <div className="text-xs text-text-dark/60 mb-6 space-y-1">
@@ -494,7 +500,10 @@ function LessonRow({
   days: DayDef[];
   maxConsecutive: number;
 }) {
-  const [mode, setMode] = useState<'none' | 'cancel' | 'move' | 'address'>('none');
+  const [mode, setMode] = useState<'none' | 'cancel' | 'move' | 'address' | 'time'>('none');
+  const [timeDay, setTimeDay] = useState(slot.dateKey);
+  const [timeStart, setTimeStart] = useState(slot.start);
+  const [timeLength, setTimeLength] = useState(slot.minutes);
   const [loc, setLoc] = useState(slot.booking?.location ?? '');
   const [target, setTarget] = useState('');
 
@@ -509,6 +518,11 @@ function LessonRow({
           <div className="flex flex-wrap items-center gap-x-2">
             <p className="font-semibold">{b.firstName} {b.surname}</p>
             <span className="font-mono text-[11px] text-text-dark/45">{b.code}</span>
+            {slot.minutes !== LESSON_MINUTES && (
+              <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded" style={{ backgroundColor: accentTint(0.15), color: ACCENT }}>
+                {slot.minutes} min
+              </span>
+            )}
           </div>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm mt-0.5">
             <a href={`tel:${b.phone.replace(/[^\d+]/g, '')}`} className="hover:underline" style={{ color: ACCENT }}>📱 {b.phone}</a>
@@ -536,6 +550,45 @@ function LessonRow({
               >
                 Save
               </button>
+            </div>
+          )}
+
+          {mode === 'time' && (
+            <div className="mt-2 space-y-2">
+              <div className="flex flex-wrap gap-2">
+                <select value={timeDay} onChange={(e) => setTimeDay(e.target.value)} className="border border-text-dark/15 rounded-lg px-2 py-1.5 text-sm bg-white">
+                  {days.map((d) => (
+                    <option key={d.dateKey} value={d.dateKey}>{d.shortLabel}</option>
+                  ))}
+                </select>
+                <input
+                  type="time"
+                  step={300}
+                  value={timeStart}
+                  onChange={(e) => setTimeStart(e.target.value)}
+                  className="border border-text-dark/15 rounded-lg px-2 py-1.5 text-sm bg-white"
+                />
+                <select value={timeLength} onChange={(e) => setTimeLength(Number(e.target.value))} className="border border-text-dark/15 rounded-lg px-2 py-1.5 text-sm bg-white">
+                  {[30, 45, 60, 75, 90].map((m) => (
+                    <option key={m} value={m}>{m} min</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  className={btn}
+                  style={{ borderColor: ACCENT, color: ACCENT }}
+                  disabled={busy || !timeStart}
+                  onClick={async () => {
+                    if (await act(slot.id, { action: 'set-lesson-time', slotId: slot.id, dateKey: timeDay, start: timeStart, minutes: timeLength }))
+                      setMode('none');
+                  }}
+                >
+                  {busy ? <Spinner /> : 'Save time'}
+                </button>
+                <button className={`${btn} border-text-dark/15`} onClick={() => setMode('none')}>Back</button>
+              </div>
+              <p className="text-[11px] text-text-dark/50">Any start time and length inside your available times. {b.firstName} gets an email about the change.</p>
             </div>
           )}
 
@@ -569,7 +622,7 @@ function LessonRow({
                 {busy ? <Spinner /> : 'Move'}
               </button>
               <button className={`${btn} border-text-dark/15`} onClick={() => setMode('none')}>Back</button>
-              <p className="w-full text-[11px] text-text-dark/50">Let {b.firstName} know. Their booking page will show the new time.</p>
+              <p className="w-full text-[11px] text-text-dark/50">{b.firstName} gets an email about the change.</p>
             </div>
           )}
 
@@ -585,6 +638,18 @@ function LessonRow({
           {mode === 'none' && (
             <div className="flex flex-wrap gap-2 mt-2">
               <button className={btn} style={{ borderColor: ACCENT, color: ACCENT }} onClick={() => setMode('move')}>Move</button>
+              <button
+                className={btn}
+                style={{ borderColor: ACCENT, color: ACCENT }}
+                onClick={() => {
+                  setTimeDay(slot.dateKey);
+                  setTimeStart(slot.start);
+                  setTimeLength(slot.minutes);
+                  setMode('time');
+                }}
+              >
+                Change time
+              </button>
               <button className={`${btn} border-text-dark/15 text-text-dark/70`} onClick={() => setMode('address')}>
                 {b.location ? 'Change address' : 'Custom address'}
               </button>

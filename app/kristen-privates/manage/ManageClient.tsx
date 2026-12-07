@@ -22,6 +22,7 @@ type BookedSlot = {
   dayLabel: string;
   start: string;
   end: string;
+  minutes: number;
   location: string;
   movedFrom: string | null;
   movedBy: 'kristen' | 'admin' | null;
@@ -205,7 +206,7 @@ function BookingView({
       if (!res.ok) setError(data.error || 'Something went wrong.');
       else {
         setConfirmOne(null);
-        await onChanged(`Cancelled your ${slotLabel(id)} lesson.`);
+        await onChanged(`Cancelled your ${slotLabel(id, booking.slots.find((x) => x.id === id)?.minutes)} lesson.`);
       }
     } catch {
       setError('Something went wrong. Please try again.');
@@ -268,7 +269,7 @@ function BookingView({
             </p>
             <ul className="text-yellow-900/80">
               {booking.cancelledByOrganiser.map((s) => (
-                <li key={s.id}>• {slotLabel(s.id)}</li>
+                <li key={s.id}>• {slotLabel(s.id, s.minutes)}</li>
               ))}
             </ul>
             <p className="text-yellow-900/70 mt-1">You can pick a new time with “Change lessons”.</p>
@@ -337,7 +338,7 @@ function BookingView({
               </div>
             ))}
             <p className="text-sm">
-              <PriceLine lessons={booking.slots.length} rate={booking.rate} />
+              <PriceLine lessons={booking.slots.length} rate={booking.rate} minutes={booking.slots.map((s) => s.minutes)} />
             </p>
           </div>
         )}
@@ -446,8 +447,8 @@ function EditBooking({ booking, onClose, onSaved }: { booking: Booking; onClose:
       <div className="max-w-[640px] bg-white rounded-2xl p-6 shadow-sm space-y-5">
         {(added.length > 0 || removed.length > 0) && (
           <div className="text-sm rounded-xl p-4" style={{ backgroundColor: accentTint(0.08) }}>
-            {added.length > 0 && <p><strong>Adding:</strong> {added.map(slotLabel).join('; ')}</p>}
-            {removed.length > 0 && <p><strong>Removing:</strong> {removed.map(slotLabel).join('; ')}</p>}
+            {added.length > 0 && <p><strong>Adding:</strong> {added.map((id) => slotLabel(id)).join('; ')}</p>}
+            {removed.length > 0 && <p><strong>Removing:</strong> {removed.map((id) => slotLabel(id, booking.slots.find((x) => x.id === id)?.minutes)).join('; ')}</p>}
           </div>
         )}
         <ContactFields value={contact} onChange={setContact} requireEmail={!!booking.email} />
@@ -464,7 +465,11 @@ function EditBooking({ booking, onClose, onSaved }: { booking: Booking; onClose:
 
       <div className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-text-dark/10">
         <div className="max-w-[1100px] mx-auto px-[5%] py-3 flex items-center justify-between gap-3 text-sm">
-          <PriceLine lessons={selected.size} rate={rate ?? booking.rate} />
+          <PriceLine
+            lessons={selected.size}
+            rate={rate ?? booking.rate}
+            minutes={[...selected].map((id) => booking.slots.find((x) => x.id === id)?.minutes ?? 45)}
+          />
           <button type="submit" disabled={busy} className="shrink-0 text-white px-5 py-2.5 rounded-lg font-semibold disabled:opacity-60" style={{ backgroundColor: ACCENT }}>
             Save
           </button>

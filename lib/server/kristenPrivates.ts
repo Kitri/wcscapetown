@@ -27,7 +27,6 @@ import {
   lessonState,
   maxBreakEnd,
   parseLessonId,
-  slotLabel,
   toMinutes,
 } from "@/lib/kristenPrivates/shared";
 
@@ -87,6 +86,7 @@ export type Entry = {
   location: string;
   notes: string;
   slotId: string;
+  minutes: number; // lesson length (End − Start); 45 if End is missing
 };
 
 function nowStamp(): string {
@@ -98,6 +98,11 @@ async function ensureTab() {
   if (tabReady) return;
   await ensureSheetTab(SHEET_ID, KRISTEN_PRIVATES_TAB, HEADERS);
   tabReady = true;
+}
+
+function lessonMinutes(start: string, end: string): number {
+  const m = toMinutes(end) - toMinutes(start);
+  return Number.isFinite(m) && m >= 15 && m <= 240 ? m : 45;
 }
 
 export async function loadEntries(): Promise<Entry[]> {
@@ -128,6 +133,7 @@ export async function loadEntries(): Promise<Entry[]> {
       location: cell(12),
       notes: cell(13),
       slotId: `${dateKey}_${start}`,
+      minutes: lessonMinutes(start, cell(5)),
     });
   });
   return out;
@@ -181,7 +187,8 @@ export function breakInputs(d: Derived): BreakInput[] {
 }
 
 export function planFor(d: Derived): { items: PlanItem[]; lessons: PlanLesson[] } {
-  const items = buildPlanWithAutoBreaks(d.config, d.bookings.keys(), breakInputs(d), d.released);
+  const refs = [...d.bookings.entries()].map(([id, e]) => ({ id, minutes: e.minutes }));
+  const items = buildPlanWithAutoBreaks(d.config, refs, breakInputs(d), d.released);
   return { items, lessons: items.filter((i): i is PlanLesson => i.kind === "lesson") };
 }
 
@@ -203,6 +210,7 @@ export function publicSlots(d: Derived, code?: string): PublicSlot[] {
       start: l.start,
       end: l.end,
       startMinutes: l.startMinutes,
+      minutes: l.minutes,
       windowIndex: l.windowIndex,
       takenByOther: !!b && !mine,
       released: d.released.has(l.id),
@@ -459,7 +467,7 @@ export function lastMove(notes: string): { from: string; by: ActorRole } | null 
   return m ? { from: m[1], by: m[2] as ActorRole } : null;
 }
 
-export function moveNote(existing: string, fromId: string, by: ActorRole): string {
-  const note = `Moved from ${slotLabel(fromId)} by ${by}`;
+export function moveNote(existing: string, fromLabel: string, by: ActorRole): string {
+  const note = `Moved from ${fromLabel} by ${by}`;
   return existing ? `${existing}; ${note}` : note;
 }

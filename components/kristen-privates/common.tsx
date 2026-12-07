@@ -5,9 +5,10 @@ import {
   PrivatesConfig,
   PublicSlot,
   RateInfo,
-  formatDuration,
   formatRand,
-  zarFor,
+  formatMinutes,
+  priceUsd,
+  priceZar,
 } from '@/lib/kristenPrivates/shared';
 import { ACCENT } from './SlotPicker';
 
@@ -102,15 +103,17 @@ export function ContactFields({
   );
 }
 
-export function PriceLine({ lessons, rate }: { lessons: number; rate: RateInfo | null }) {
+export function PriceLine({ lessons, rate, minutes }: { lessons: number; rate: RateInfo | null; minutes?: number[] }) {
+  const mins = minutes ?? Array.from({ length: lessons }, () => 45);
   if (lessons === 0) return <span>No lessons selected</span>;
   return (
     <span>
       <strong>
         {lessons} lesson{lessons === 1 ? '' : 's'}
       </strong>{' '}
-      · {formatDuration(lessons)} · <strong>${lessons * (rate?.usd ?? 90)}</strong>
-      {rate && <span className="opacity-75"> (≈ {formatRand(zarFor(lessons, rate))})</span>}
+      · {formatMinutes(mins.reduce((a, b) => a + b, 0))} ·{' '}
+      <strong>${rate ? priceUsd(mins, rate) : mins.length * 90}</strong>
+      {rate && <span className="opacity-75"> (≈ {formatRand(priceZar(mins, rate))})</span>}
     </span>
   );
 }

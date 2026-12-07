@@ -7,7 +7,7 @@ import {
   loadEntries,
   setStatus,
 } from "@/lib/server/kristenPrivates";
-import { LESSON_MINUTES, slotLabel, toMinutes, validateConfig } from "@/lib/kristenPrivates/shared";
+import { slotLabel, toMinutes, validateConfig } from "@/lib/kristenPrivates/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -31,13 +31,13 @@ export async function POST(request: Request) {
     const stranded = [...d.bookings.entries()].filter(([, e]) => {
       const day = config.days.find((x) => x.dateKey === e.dateKey);
       const start = toMinutes(e.start);
-      return !day?.windows.some(([a, b]) => start >= toMinutes(a) && start + LESSON_MINUTES <= toMinutes(b));
+      return !day?.windows.some(([a, b]) => start >= toMinutes(a) && start + e.minutes <= toMinutes(b));
     });
     if (stranded.length) {
       return NextResponse.json(
         {
           error: `These booked lessons would fall outside the new times: ${stranded
-            .map(([id, e]) => `${e.firstName} (${slotLabel(id)})`)
+            .map(([id, e]) => `${e.firstName} (${slotLabel(id, e.minutes)})`)
             .join(", ")}. Move or cancel them first.`,
         },
         { status: 400 }

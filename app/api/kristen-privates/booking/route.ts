@@ -53,6 +53,7 @@ export async function GET(request: Request) {
       dayLabel: dayLabels(r.dateKey).label,
       start: r.start,
       end: r.end,
+      minutes: r.minutes,
       location: locationFor(d, r),
       movedFrom: lastMove(r.notes)?.from ?? null,
       movedBy: lastMove(r.notes)?.by ?? null,
@@ -150,7 +151,7 @@ export async function PUT(request: Request) {
     );
     const changes = [
       ...add.map((id) => `Added ${slotLabel(id)}`),
-      ...remove.map((r) => `Cancelled ${slotLabel(r.slotId)}`),
+      ...remove.map((r) => `Cancelled ${slotLabel(r.slotId, r.minutes)}`),
       ...(contactChanged ? ["Your contact details were updated"] : []),
     ];
     if (changes.length) await sendBookingEmail(code, "updated", changes);
@@ -174,7 +175,7 @@ export async function DELETE(request: Request) {
     if (mine.length === 0) return NextResponse.json(NOT_FOUND, { status: 404 });
     await Promise.all(mine.map((r) => setStatus(r.rowNumber, "cancelled")));
     logInfo("kristen_privates_cancel", "Cancelled", { code }).catch(console.error);
-    await sendBookingEmail(code, "cancelled", mine.map((r) => `Cancelled ${slotLabel(r.slotId)}`));
+    await sendBookingEmail(code, "cancelled", mine.map((r) => `Cancelled ${slotLabel(r.slotId, r.minutes)}`));
     return NextResponse.json({ ok: true });
   } catch (err) {
     return fail("kristen_privates_cancel", err);

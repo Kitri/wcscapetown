@@ -241,6 +241,7 @@ export type PlanLesson = {
   start: string;
   end: string;
   startMinutes: number;
+  minutes: number; // lesson length (open lessons are always LESSON_MINUTES)
   windowIndex: number;
   booked: boolean;
 };
@@ -265,21 +266,26 @@ function windowIndexFor(day: DayDef, startMinutes: number): number {
 }
 
 /** Lays out one day: booked lessons and breaks are fixed; open lessons fill the gaps. */
-export function buildDay(day: DayDef, bookedStarts: string[], breaks: BreakInput[]): PlanItem[] {
+export function buildDay(day: DayDef, booked: BookedInput[], breaks: BreakInput[]): PlanItem[] {
   type Fixed = { start: number; end: number; item: PlanItem };
   const fixedAll: Fixed[] = [];
-  for (const s of new Set(bookedStarts)) {
-    const start = toMinutes(s);
+  const seen = new Set<string>();
+  for (const b of booked) {
+    if (seen.has(b.start)) continue;
+    seen.add(b.start);
+    const start = toMinutes(b.start);
+    const minutes = b.minutes > 0 ? b.minutes : LESSON_MINUTES;
     fixedAll.push({
       start,
-      end: start + STEP_MINUTES,
+      end: start + minutes + GAP_MINUTES,
       item: {
         kind: "lesson",
-        id: lessonId(day.dateKey, s),
+        id: lessonId(day.dateKey, b.start),
         dateKey: day.dateKey,
-        start: s,
-        end: toHHMM(start + LESSON_MINUTES),
+        start: b.start,
+        end: toHHMM(start + minutes),
         startMinutes: start,
+        minutes,
         windowIndex: windowIndexFor(day, start),
         booked: true,
       },
@@ -315,6 +321,7 @@ export function buildDay(day: DayDef, bookedStarts: string[], breaks: BreakInput
     start: toHHMM(t),
     end: toHHMM(t + LESSON_MINUTES),
     startMinutes: t,
+    minutes: LESSON_MINUTES,
     windowIndex,
     booked: false,
   });
@@ -342,11 +349,17 @@ export function buildDay(day: DayDef, bookedStarts: string[], breaks: BreakInput
   return out.sort((a, b) => a.startMinutes - b.startMinutes);
 }
 
-export function buildPlan(config: PrivatesConfig, bookedIds: Iterable<string>, breaks: BreakInput[]): PlanItem[] {
-  const byDay = new Map<string, string[]>();
-  for (const id of bookedIds) {
+/** A booked lesson: its id (date_start) and, if not the standard length, its minutes. */
+export type BookedRef = string | { id: string; minutes: number };
+export type BookedInput = { start: string; minutes: number };
+
+export function buildPlan(config: PrivatesConfig, booked: Iterable<BookedRef>, breaks: BreakInput[]): PlanItem[] {
+  const byDay = new Map<string, BookedInput[]>();
+  for (const ref of booked) {
+    const id = typeof ref === "string" ? ref : ref.id;
+    const minutes = typeof ref === "string" ? LESSON_MINUTES : ref.minutes;
     const p = parseLessonId(id);
-    if (p) (byDay.get(p.dateKey) ?? byDay.set(p.dateKey, []).get(p.dateKey)!).push(p.start);
+    if (p) (byDay.get(p.dateKey) ?? byDay.set(p.dateKey, []).get(p.dateKey)!).push({ start: p.start, minutes });
   }
   return dayDefs(config).flatMap((d) =>
     buildDay(
@@ -363,7 +376,7 @@ export function buildPlan(config: PrivatesConfig, bookedIds: Iterable<string>, b
  */
 export function buildPlanWithAutoBreaks(
   config: PrivatesConfig,
-  bookedIds: Iterable<string>,
+  bookedIds: Iterable<BookedRef>,
   breaks: BreakInput[],
   released: Set<string>
 ): PlanItem[] {
@@ -384,13 +397,13 @@ export function buildPlanWithAutoBreaks(
           prevLesson = null;
           continue;
         }
-        const adjacent = !!prevLesson && it.startMinutes - prevLesson.startMinutes === STEP_MINUTES;
+        const adjacent = !!prevLesson && it.startMinutes === prevLesson.startMinutes + prevLesson.minutes + GAP_MINUTES;
         run = it.booked ? (adjacent ? run + 1 : 1) : 0;
         prevLesson = it;
         if (!it.booked || run < config.maxConsecutive) continue;
 
         // A full run ends here (unless the next lesson continues it).
-        const breakStart = it.startMinutes + STEP_MINUTES;
+        const breakStart = it.startMinutes + it.minutes + GAP_MINUTES;
         const next = dayItems[j + 1];
         if (next && next.startMinutes === breakStart && (next.kind === "break" || next.booked)) continue;
         const spotId = lessonId(day.dateKey, toHHMM(breakStart));
@@ -452,7 +465,7 @@ export function findGaps(config: PrivatesConfig, items: PlanItem[]): PlanGap[] {
             windowIndex,
           });
         }
-        freeFrom = Math.max(freeFrom, it.kind === "lesson" ? it.startMinutes + STEP_MINUTES : it.endMinutes);
+        freeFrom = Math.max(freeFrom, it.kind === "lesson" ? it.startMinutes + it.minutes + GAP_MINUTES : it.endMinutes);
       }
     });
   }
@@ -474,7 +487,7 @@ export function maxBreakEnd(config: PrivatesConfig, items: PlanItem[], dateKey: 
 
 // ── Consecutive-lesson rule ───────────────────────────────────────────────
 
-type LessonLike = { id: string; dateKey: string; startMinutes: number };
+type LessonLike = { id: string; dateKey: string; startMinutes: number; minutes?: number };
 
 /** Length of the unbroken run that would contain `id` if `id` were booked too. */
 export function runLengthIfBooked(id: string, booked: Set<string>, lessons: LessonLike[]): number {
@@ -482,7 +495,8 @@ export function runLengthIfBooked(id: string, booked: Set<string>, lessons: Less
   if (!target) return 0;
   const day = lessons.filter((l) => l.dateKey === target.dateKey).sort((a, b) => a.startMinutes - b.startMinutes);
   const i = day.findIndex((l) => l.id === id);
-  const adjacent = (a: LessonLike, b: LessonLike) => b.startMinutes - a.startMinutes === STEP_MINUTES;
+  const adjacent = (a: LessonLike, b: LessonLike) =>
+    b.startMinutes === a.startMinutes + (a.minutes ?? LESSON_MINUTES) + GAP_MINUTES;
   let count = 1;
   for (let j = i - 1; j >= 0 && adjacent(day[j], day[j + 1]) && booked.has(day[j].id); j--) count++;
   for (let j = i + 1; j < day.length && adjacent(day[j - 1], day[j]) && booked.has(day[j].id); j++) count++;
@@ -534,10 +548,26 @@ export function findUnbookable(
 
 // ── Labels & formatting ───────────────────────────────────────────────────
 
-export function slotLabel(id: string): string {
+export function slotLabel(id: string, minutes: number = LESSON_MINUTES): string {
   const p = parseLessonId(id);
   if (!p) return id;
-  return `${dayLabels(p.dateKey).shortLabel}, ${p.start}–${p.end}`;
+  return `${dayLabels(p.dateKey).shortLabel}, ${p.start}–${toHHMM(toMinutes(p.start) + minutes)}`;
+}
+
+/** Price in USD for lessons of the given lengths (the rate is per LESSON_MINUTES). */
+export function priceUsd(minutes: number[], rate: RateInfo): number {
+  return minutes.reduce((sum, m) => sum + Math.round((rate.usd * m) / LESSON_MINUTES), 0);
+}
+
+export function priceZar(minutes: number[], rate: RateInfo): number {
+  return Math.round((priceUsd(minutes, rate) * rate.zarPerUsd) / 10) * 10;
+}
+
+export function formatMinutes(total: number): string {
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h}h` : `${h}h${String(m).padStart(2, "0")}`;
 }
 
 export function sortSlotIds(ids: string[]): string[] {
@@ -565,6 +595,7 @@ export type PublicSlot = {
   start: string;
   end: string;
   startMinutes: number;
+  minutes: number;
   windowIndex: number;
   takenByOther: boolean;
   released: boolean;
