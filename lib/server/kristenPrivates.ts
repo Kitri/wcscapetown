@@ -22,6 +22,7 @@ import {
   RateInfo,
   buildPlanWithAutoBreaks,
   dayDefs,
+  findGaps,
   validateConfig,
   lessonState,
   maxBreakEnd,
@@ -444,7 +445,10 @@ export async function buildSchedule(role: ActorRole) {
   });
   const venues: Record<string, string> = {};
   for (const [k, e] of d.venues) venues[k] = e.location;
-  return { role, items: out, venues, config: d.config, rate: await getRateInfo(d.config) };
+  const withGaps = [...out, ...findGaps(d.config, items)].sort(
+    (a, b) => a.dateKey.localeCompare(b.dateKey) || a.startMinutes - b.startMinutes
+  );
+  return { role, items: withGaps, venues, config: d.config, rate: await getRateInfo(d.config) };
 }
 
 /** "Moved from Tue 15 Dec, 13:00–13:45 by kristen" → readable note for the student. */

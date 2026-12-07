@@ -55,8 +55,8 @@ export const DEFAULT_CONFIG: PrivatesConfig = {
   days: [
     {
       dateKey: "2026-12-14",
-      venueHint: "Havana Nights (to be confirmed)",
-      windows: [["13:00", "18:00"]],
+      venueHint: "Havana Nights",
+      windows: [["13:00", "19:00"]],
       events: [
         { title: "All-level class", start: "19:30", end: "20:30", location: "Havana Nights" },
         { title: "Social", start: "20:30", end: "23:00", location: "Havana Nights" },
@@ -387,7 +387,14 @@ export function buildPlanWithAutoBreaks(
         const spotId = lessonId(day.dateKey, toHHMM(breakStart));
         if (released.has(spotId) || auto.some((a) => a.key === `auto:${spotId}`)) continue;
         const limit = maxBreakEnd(config, items, day.dateKey, breakStart);
-        const minutes = Math.min(config.autoBreakMinutes, limit - breakStart);
+        let minutes = Math.min(config.autoBreakMinutes, limit - breakStart);
+        // If the time left after the break is too short for a lesson, the break takes it too.
+        const breakEnd = breakStart + minutes;
+        const limitIsBooking = dayItems.some(
+          (x) => x.startMinutes === limit && ((x.kind === "lesson" && x.booked) || x.kind === "break")
+        );
+        const lessonFitsAfter = limitIsBooking ? breakEnd + STEP_MINUTES <= limit : breakEnd + LESSON_MINUTES <= limit;
+        if (!lessonFitsAfter) minutes = limit - breakStart;
         if (minutes < GAP_MINUTES) continue;
         auto.push({ key: `auto:${spotId}`, dateKey: day.dateKey, start: toHHMM(breakStart), minutes, auto: true });
         added = true;
@@ -398,6 +405,49 @@ export function buildPlanWithAutoBreaks(
     items = buildPlan(config, booked, [...breaks, ...auto]);
   }
   return items;
+}
+
+export type PlanGap = {
+  kind: "gap";
+  dateKey: string;
+  start: string;
+  end: string;
+  startMinutes: number;
+  minutes: number;
+  windowIndex: number;
+};
+
+/**
+ * Free time Kristen can't teach in: stretches between lessons and breaks that are
+ * too short for a lesson (e.g. before a lesson booked at an odd time).
+ * The 5-min changeover after a lesson isn't counted.
+ */
+export function findGaps(config: PrivatesConfig, items: PlanItem[]): PlanGap[] {
+  const gaps: PlanGap[] = [];
+  for (const day of dayDefs(config)) {
+    day.windows.forEach(([from], windowIndex) => {
+      const inWindow = items
+        .filter((it) => it.dateKey === day.dateKey && it.windowIndex === windowIndex)
+        .sort((a, b) => a.startMinutes - b.startMinutes);
+      let freeFrom = toMinutes(from);
+      for (const it of inWindow) {
+        const minutes = it.startMinutes - freeFrom;
+        if (minutes >= GAP_MINUTES) {
+          gaps.push({
+            kind: "gap",
+            dateKey: day.dateKey,
+            start: toHHMM(freeFrom),
+            end: it.start,
+            startMinutes: freeFrom,
+            minutes,
+            windowIndex,
+          });
+        }
+        freeFrom = Math.max(freeFrom, it.kind === "lesson" ? it.startMinutes + STEP_MINUTES : it.endMinutes);
+      }
+    });
+  }
+  return gaps;
 }
 
 /** Latest a break starting at `startMinutes` may end without hitting a booked lesson or the window end. */

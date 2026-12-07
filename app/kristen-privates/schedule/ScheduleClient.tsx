@@ -53,7 +53,16 @@ type BreakItem = {
   maxMinutes: number;
   auto?: boolean;
 };
-type Item = LessonItem | BreakItem;
+type GapItem = {
+  kind: 'gap';
+  dateKey: string;
+  start: string;
+  end: string;
+  startMinutes: number;
+  minutes: number;
+  windowIndex: number;
+};
+type Item = LessonItem | BreakItem | GapItem;
 type Schedule = { role: ActorRole; items: Item[]; venues: Record<string, string>; rate: RateInfo; config: PrivatesConfig };
 type Act = (key: string, body: Record<string, string | number>) => Promise<boolean>;
 
@@ -317,7 +326,7 @@ export default function ScheduleClient({ initialRole }: { initialRole: ActorRole
                             .reverse()
                             .find((r): r is { at: number; it: Item } => 'it' in r)?.it;
                           const newWindow = prev && prev.windowIndex !== it.windowIndex;
-                          const key = it.kind === 'lesson' ? it.id : `b${it.key}`;
+                          const key = it.kind === 'lesson' ? it.id : it.kind === 'gap' ? `g${it.dateKey}${it.start}` : `b${it.key}`;
                           return (
                             <li key={key}>
                               {newWindow && day.note && (
@@ -325,7 +334,9 @@ export default function ScheduleClient({ initialRole }: { initialRole: ActorRole
                                   {day.note}
                                 </div>
                               )}
-                              {it.kind === 'break' ? (
+                              {it.kind === 'gap' ? (
+                                <GapRow item={it} />
+                              ) : it.kind === 'break' ? (
                                 <BreakRow item={it} busy={busy === key} act={act} maxConsecutive={data.config.maxConsecutive} />
                               ) : (
                                 <LessonRow
@@ -355,6 +366,15 @@ export default function ScheduleClient({ initialRole }: { initialRole: ActorRole
 function toMin(hhmm: string) {
   const [h, m] = hhmm.split(':').map(Number);
   return h * 60 + m;
+}
+
+function GapRow({ item }: { item: GapItem }) {
+  return (
+    <div className="px-5 py-2 flex items-center gap-3 bg-cloud-dancer/60">
+      <TimeCol start={item.start} end={item.end} />
+      <p className="flex-1 text-xs text-text-dark/50">⏳ {item.minutes} min free (too short for a lesson)</p>
+    </div>
+  );
 }
 
 function EventRow({ ev }: { ev: DayEvent }) {
