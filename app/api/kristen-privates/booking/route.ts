@@ -4,26 +4,29 @@ import {
   bookingRowsForCode,
   derive,
   getRateInfo,
+  lastMove,
   loadEntries,
   locationFor,
+  lostToEarlier,
   parseContact,
-  parseSlotIds,
+  parsePicks,
+  publicAvailability,
   setContact,
-  bookedIds,
-  lastMove,
-  planFor,
   setStatus,
+  setTimes,
 } from "@/lib/server/kristenPrivates";
 import { logError, logInfo } from "@/lib/blobLogger";
 import { sendBookingEmail } from "@/lib/server/kristenPrivatesEmail";
 import {
-  dayLabels,
   MAX_SLOTS_PER_BOOKING,
-  findUnbookable,
-  parseLessonId,
+  dayLabels,
   normalizeCode,
+  parseLessonId,
   slotLabel,
   sortSlotIds,
+  toHHMM,
+  toMinutes,
+  validatePicks,
 } from "@/lib/kristenPrivates/shared";
 
 export const dynamic = "force-dynamic";
@@ -86,9 +89,9 @@ export async function PUT(request: Request) {
   if (!code) return NextResponse.json(NOT_FOUND, { status: 404 });
   const contact = parseContact(data);
   if ("error" in contact) return NextResponse.json(contact, { status: 400 });
-  const ids = parseSlotIds(data.slots, MAX_SLOTS_PER_BOOKING);
-  if ("error" in ids) return NextResponse.json(ids, { status: 400 });
-  const wanted = sortSlotIds(ids);
+  const picks = parsePicks(data.slots, MAX_SLOTS_PER_BOOKING);
+  if ("error" in picks) return NextResponse.json(picks, { status: 400 });
+  const label = (id: string) => slotLabel(id, picks.find((p) => p.id === id)?.minutes);
 
   try {
     const entries = await loadEntries();
@@ -96,49 +99,50 @@ export async function PUT(request: Request) {
     if (mine.length === 0) return NextResponse.json(NOT_FOUND, { status: 404 });
 
     const d = derive(entries);
-    // Slots you already hold are always fine to keep.
-    const bad = findUnbookable(
-      wanted,
-      bookedIds(d, code),
-      planFor(d).lessons,
-      d.released,
-      d.config.maxConsecutive,
-      new Set(mine.map((r) => r.slotId))
-    );
+    // Lessons you already hold (at the same length) are always fine to keep.
+    const held = new Map(mine.map((r) => [r.slotId, r.minutes]));
+    const bad = validatePicks(d.config, publicAvailability(d, code), picks, held);
     if (bad.length) {
       return NextResponse.json(
-        { error: `Sorry, ${bad.map(slotLabel).join(" and ")} ${bad.length > 1 ? "are" : "is"} not available.`, unavailable: bad },
+        { error: `Sorry, ${bad.map((b) => `${label(b.id)} ${b.reason}`).join("; ")}.`, unavailable: bad.map((b) => b.id) },
         { status: 409 }
       );
     }
 
-    const keep = mine.filter((r) => wanted.includes(r.slotId));
-    const remove = mine.filter((r) => !wanted.includes(r.slotId));
-    const add = wanted.filter((id) => !mine.some((r) => r.slotId === id));
+    const wantedIds = picks.map((p) => p.id);
+    const keep = mine.filter((r) => wantedIds.includes(r.slotId));
+    const remove = mine.filter((r) => !wantedIds.includes(r.slotId));
+    const add = picks.filter((p) => !held.has(p.id));
+    const resized = keep.filter((r) => picks.find((p) => p.id === r.slotId)!.minutes !== r.minutes);
 
     await appendRows(
-      add.map((id) => {
-        const s = parseLessonId(id)!;
-        return { code, type: "booking" as const, dateKey: s.dateKey, start: s.start, end: s.end, ...contact };
+      add.map((pk) => {
+        const p = parseLessonId(pk.id)!;
+        return { code, type: "booking" as const, dateKey: p.dateKey, start: p.start, end: toHHMM(toMinutes(p.start) + pk.minutes), ...contact };
       })
     );
 
     if (add.length) {
-      const after = derive(await loadEntries());
-      const lost = add.filter((id) => after.bookings.get(id)?.code !== code);
+      const lost = lostToEarlier(await loadEntries(), code, add.map((p) => p.id));
       if (lost.length) {
         const fresh = bookingRowsForCode(await loadEntries(), code).filter(
-          (r) => r.status === "active" && add.includes(r.slotId)
+          (r) => r.status === "active" && add.some((p) => p.id === r.slotId) && !held.has(r.slotId)
         );
         await Promise.all(fresh.map((r) => setStatus(r.rowNumber, "cancelled")));
         return NextResponse.json(
-          { error: `Someone booked ${lost.map(slotLabel).join(" and ")} a moment before you. Your booking hasn't changed.`, unavailable: lost },
+          { error: `Someone booked ${lost.map(label).join(" and ")} a moment before you. Your booking hasn't changed.`, unavailable: lost },
           { status: 409 }
         );
       }
     }
 
     await Promise.all(remove.map((r) => setStatus(r.rowNumber, "cancelled")));
+    await Promise.all(
+      resized.map((r) => {
+        const m = picks.find((p) => p.id === r.slotId)!.minutes;
+        return setTimes(r.rowNumber, r.dateKey, r.start, toHHMM(toMinutes(r.start) + m));
+      })
+    );
     await Promise.all(
       keep
         .filter((r) => r.firstName !== contact.firstName || r.surname !== contact.surname || r.phone !== contact.phone || r.email !== contact.email)
@@ -150,7 +154,8 @@ export async function PUT(request: Request) {
       (r) => r.firstName !== contact.firstName || r.surname !== contact.surname || r.phone !== contact.phone || r.email !== contact.email
     );
     const changes = [
-      ...add.map((id) => `Added ${slotLabel(id)}`),
+      ...add.map((p) => `Added ${slotLabel(p.id, p.minutes)}`),
+      ...resized.map((r) => `Changed ${slotLabel(r.slotId, r.minutes)} to ${label(r.slotId)}`),
       ...remove.map((r) => `Cancelled ${slotLabel(r.slotId, r.minutes)}`),
       ...(contactChanged ? ["Your contact details were updated"] : []),
     ];

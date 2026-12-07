@@ -4,21 +4,15 @@ import {
   derive,
   generateCode,
   loadEntries,
+  lostToEarlier,
   parseContact,
-  parseSlotIds,
-  bookedIds,
-  planFor,
+  parsePicks,
+  publicAvailability,
   setStatus,
 } from "@/lib/server/kristenPrivates";
 import { logError, logInfo } from "@/lib/blobLogger";
 import { sendBookingEmail } from "@/lib/server/kristenPrivatesEmail";
-import {
-  MAX_SLOTS_PER_BOOKING,
-  findUnbookable,
-  parseLessonId,
-  slotLabel,
-  sortSlotIds,
-} from "@/lib/kristenPrivates/shared";
+import { MAX_SLOTS_PER_BOOKING, parseLessonId, slotLabel, toHHMM, toMinutes, validatePicks } from "@/lib/kristenPrivates/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -32,42 +26,42 @@ export async function POST(request: Request) {
 
   const contact = parseContact(data, { requireEmail: true });
   if ("error" in contact) return NextResponse.json(contact, { status: 400 });
-  const ids = parseSlotIds(data.slots, MAX_SLOTS_PER_BOOKING);
-  if ("error" in ids) return NextResponse.json(ids, { status: 400 });
-  const slots = sortSlotIds(ids);
+  const picks = parsePicks(data.slots, MAX_SLOTS_PER_BOOKING);
+  if ("error" in picks) return NextResponse.json(picks, { status: 400 });
+  const label = (id: string) => slotLabel(id, picks.find((p) => p.id === id)?.minutes);
 
   try {
     const entries = await loadEntries();
     const d = derive(entries);
-    const bad = findUnbookable(slots, bookedIds(d), planFor(d).lessons, d.released, d.config.maxConsecutive);
+    const bad = validatePicks(d.config, publicAvailability(d), picks);
     if (bad.length) {
       return NextResponse.json(
-        { error: `Sorry, ${bad.map(slotLabel).join(" and ")} ${bad.length > 1 ? "are" : "is"} no longer available.`, unavailable: bad },
+        { error: `Sorry, ${bad.map((b) => `${label(b.id)} ${b.reason}`).join("; ")}.`, unavailable: bad.map((b) => b.id) },
         { status: 409 }
       );
     }
 
     const code = generateCode(new Set(entries.map((e) => e.code)));
     await appendRows(
-      slots.map((id) => {
-        const s = parseLessonId(id)!;
-        return { code, type: "booking" as const, dateKey: s.dateKey, start: s.start, end: s.end, ...contact };
+      picks.map((pk) => {
+        const p = parseLessonId(pk.id)!;
+        const end = toHHMM(toMinutes(p.start) + pk.minutes);
+        return { code, type: "booking" as const, dateKey: p.dateKey, start: p.start, end, ...contact };
       })
     );
 
-    // Sheets has no transactions: re-read and make sure nobody beat us to a slot.
-    const after = derive(await loadEntries());
-    const lost = slots.filter((id) => after.bookings.get(id)?.code !== code);
+    // Sheets has no transactions: re-read and make sure nobody beat us to a time.
+    const lost = lostToEarlier(await loadEntries(), code, picks.map((p) => p.id));
     if (lost.length) {
       const mine = (await loadEntries()).filter((e) => e.code === code && e.status === "active");
       await Promise.all(mine.map((e) => setStatus(e.rowNumber, "cancelled")));
       return NextResponse.json(
-        { error: `Someone booked ${lost.map(slotLabel).join(" and ")} a moment before you. Please pick again.`, unavailable: lost },
+        { error: `Someone booked ${lost.map(label).join(" and ")} a moment before you. Please pick again.`, unavailable: lost },
         { status: 409 }
       );
     }
 
-    logInfo("kristen_privates_book", "Booked", { code, slots }).catch(console.error);
+    logInfo("kristen_privates_book", "Booked", { code, picks }).catch(console.error);
     const emailed = await sendBookingEmail(code, "confirmed");
     return NextResponse.json({ ok: true, code, emailed });
   } catch (err) {

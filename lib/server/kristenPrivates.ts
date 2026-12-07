@@ -18,7 +18,8 @@ import {
   PlanItem,
   PlanLesson,
   PrivatesConfig,
-  PublicSlot,
+  Pick,
+  PublicAvailability,
   RateInfo,
   buildPlanWithAutoBreaks,
   dayDefs,
@@ -199,24 +200,44 @@ export function bookedIds(d: Derived, excludeCode?: string): Set<string> {
   return out;
 }
 
-export function publicSlots(d: Derived, code?: string): PublicSlot[] {
-  const { lessons } = planFor(d);
-  return lessons.map((l) => {
-    const b = d.bookings.get(l.id);
-    const mine = !!code && b?.code === code;
-    return {
-      id: l.id,
-      dateKey: l.dateKey,
-      start: l.start,
-      end: l.end,
-      startMinutes: l.startMinutes,
-      minutes: l.minutes,
-      windowIndex: l.windowIndex,
-      takenByOther: !!b && !mine,
-      released: d.released.has(l.id),
-      mine,
-    };
-  });
+export function publicAvailability(d: Derived, code?: string): PublicAvailability {
+  const others: PublicAvailability["others"] = [];
+  const mine: PublicAvailability["mine"] = [];
+  for (const [id, e] of d.bookings) (code && e.code === code ? mine : others).push({ id, minutes: e.minutes });
+  return { others, mine, breaks: breakInputs(d), released: [...d.released] };
+}
+
+/**
+ * Sheets has no transactions. After writing, call this with a fresh read: it returns
+ * the lessons of `code` (among `ids`) that overlap an earlier row from someone else.
+ */
+export function lostToEarlier(entries: Entry[], code: string, ids: string[]): string[] {
+  const active = entries.filter((e) => e.type === "booking" && e.status === "active");
+  const mine = active.filter((e) => e.code === code && ids.includes(e.slotId));
+  return mine
+    .filter((m) =>
+      active.some((o) => {
+        if (o.code === code || o.dateKey !== m.dateKey || o.rowNumber > m.rowNumber) return false;
+        const ms = toMinutes(m.start);
+        const os = toMinutes(o.start);
+        return ms < os + o.minutes + 5 && os < ms + m.minutes + 5;
+      })
+    )
+    .map((m) => m.slotId);
+}
+
+/** Picks from a request body: ["2026-12-14_13:00", …] or [{ id, minutes }, …]. */
+export function parsePicks(v: unknown, max: number): Pick[] | { error: string } {
+  if (!Array.isArray(v) || v.length === 0) return { error: "Please choose at least one slot." };
+  const picks: Pick[] = [];
+  for (const x of v) {
+    const id = typeof x === "string" ? x : String((x as { id?: unknown })?.id ?? "");
+    const minutes = typeof x === "string" ? 45 : Math.round(Number((x as { minutes?: unknown })?.minutes ?? 45));
+    if (!parseLessonId(id)) return { error: "One of those slots doesn't exist." };
+    if (!picks.some((p) => p.id === id)) picks.push({ id, minutes });
+  }
+  if (picks.length > max) return { error: `You can book up to ${max} lessons at once.` };
+  return picks.sort((a, b) => a.id.localeCompare(b.id));
 }
 
 export function bookingRowsForCode(entries: Entry[], code: string): Entry[] {
@@ -341,14 +362,6 @@ export function parseContact(
   return { firstName, surname, phone, email };
 }
 
-export function parseSlotIds(v: unknown, max: number): string[] | { error: string } {
-  if (!Array.isArray(v)) return { error: "Please choose at least one slot." };
-  const ids = [...new Set(v.map((x) => String(x)))];
-  if (ids.length === 0) return { error: "Please choose at least one slot." };
-  if (ids.length > max) return { error: `You can book up to ${max} lessons at once.` };
-  if (ids.some((id) => !parseLessonId(id))) return { error: "One of those slots doesn't exist." };
-  return ids;
-}
 
 // ── Exchange rate ─────────────────────────────────────────────────────────
 

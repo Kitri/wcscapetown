@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   PrivatesConfig,
-  PublicSlot,
+  PublicAvailability,
   RateInfo,
   formatRand,
   formatMinutes,
@@ -16,7 +16,7 @@ export type Contact = { firstName: string; surname: string; phone: string; email
 export const emptyContact: Contact = { firstName: '', surname: '', phone: '', email: '' };
 
 export function useAvailability(code?: string) {
-  const [slots, setSlots] = useState<PublicSlot[] | null>(null);
+  const [avail, setAvail] = useState<PublicAvailability | null>(null);
   const [rate, setRate] = useState<RateInfo | null>(null);
   const [config, setConfig] = useState<PrivatesConfig | null>(null);
   const [error, setError] = useState('');
@@ -28,11 +28,11 @@ export function useAvailability(code?: string) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      setSlots(data.slots);
+      setAvail(data.avail);
       setRate(data.rate);
       setConfig(data.config);
       setError('');
-      return data.slots as PublicSlot[];
+      return data.avail as PublicAvailability;
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : 'Couldn’t load availability.');
       return null;
@@ -43,7 +43,7 @@ export function useAvailability(code?: string) {
     reload();
   }, [reload]);
 
-  return { slots, rate, config, error, reload };
+  return { avail, rate, config, error, reload };
 }
 
 const inputClass =

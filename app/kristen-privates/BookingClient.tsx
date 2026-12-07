@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import Header from '@/components/Header';
-import SlotPicker, { ACCENT, accentTint } from '@/components/kristen-privates/SlotPicker';
+import SlotPicker, { ACCENT, LengthToggle, accentTint, canBeLong, picksFrom } from '@/components/kristen-privates/SlotPicker';
 import {
   Contact,
   ContactFields,
@@ -15,15 +15,15 @@ import {
   emptyContact,
   useAvailability,
 } from '@/components/kristen-privates/common';
-import { dateRangeLabel, formatRand, slotLabel, sortSlotIds, venueSummary } from '@/lib/kristenPrivates/shared';
+import { dateRangeLabel, formatRand, slotLabel, venueSummary } from '@/lib/kristenPrivates/shared';
 
 export default function BookingClient() {
-  const { slots, rate, config, error: loadError, reload } = useAvailability();
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const { avail, rate, config, error: loadError, reload } = useAvailability();
+  const [selected, setSelected] = useState<Map<string, number>>(new Map());
   const [contact, setContact] = useState<Contact>(emptyContact);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [done, setDone] = useState<{ code: string; slots: string[]; emailed: boolean } | null>(null);
+  const [done, setDone] = useState<{ code: string; picks: Array<{ id: string; minutes: number }>; emailed: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
   const formRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -31,12 +31,22 @@ export default function BookingClient() {
   const toggle = (id: string) => {
     setError('');
     setSelected((prev) => {
-      const next = new Set(prev);
+      const next = new Map(prev);
       if (next.has(id)) next.delete(id);
-      else next.add(id);
+      else next.set(id, 45);
       return next;
     });
   };
+
+  const setLength = (id: string, minutes: number) =>
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (next.has(id)) next.set(id, minutes);
+      return next;
+    });
+
+  const sortedPicks = picksFrom(selected).sort((a, b) => a.id.localeCompare(b.id));
+  const pickMinutes = sortedPicks.map((p) => p.minutes);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,19 +61,19 @@ export default function BookingClient() {
       const res = await fetch('/api/kristen-privates/book', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...contact, slots: [...selected] }),
+        body: JSON.stringify({ ...contact, slots: sortedPicks }),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || 'Something went wrong. Please try again.');
         if (res.status === 409) {
           const unavailable: string[] = data.unavailable ?? [];
-          setSelected((prev) => new Set([...prev].filter((id) => !unavailable.includes(id))));
+          setSelected((prev) => new Map([...prev].filter(([id]) => !unavailable.includes(id))));
           reload();
         }
         return;
       }
-      setDone({ code: data.code, slots: sortSlotIds([...selected]), emailed: !!data.emailed });
+      setDone({ code: data.code, picks: sortedPicks, emailed: !!data.emailed });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
       setError('Something went wrong. Please try again.');
@@ -105,12 +115,12 @@ export default function BookingClient() {
             <div className="text-left bg-cloud-dancer rounded-xl p-4 mb-5">
               <p className="font-semibold text-sm mb-2">Your lessons</p>
               <ul className="text-sm space-y-1">
-                {done.slots.map((id) => (
-                  <li key={id}>• {slotLabel(id)}</li>
+                {done.picks.map((p) => (
+                  <li key={p.id}>• {slotLabel(p.id, p.minutes)}</li>
                 ))}
               </ul>
               <p className="text-sm mt-3 text-text-dark/70">
-                <PriceLine lessons={done.slots.length} rate={rate} />
+                <PriceLine lessons={done.picks.length} rate={rate} minutes={done.picks.map((p) => p.minutes)} />
               </p>
             </div>
 
@@ -155,7 +165,10 @@ export default function BookingClient() {
                 </h1>
                 <p className="text-white/75 text-lg mb-8">One-on-one (or bring a partner) coaching while Kristen is in Cape Town.</p>
                 <div className="flex flex-wrap gap-x-8 gap-y-4 text-sm mb-8">
-                  <Info label="Rate" value={`$${rate?.usd ?? 90} / 45 min${rate ? ` (≈ ${formatRand(rate.zarRounded)})` : ''}`} />
+                  <Info
+                    label="Rate"
+                    value={`$${rate?.usd ?? 90} / 45 min${rate ? ` (≈ ${formatRand(rate.zarRounded)})` : ''} · $${Math.round(((rate?.usd ?? 90) * 60) / 45)} / 60 min`}
+                  />
                   <Info label="Payment" value="Cash or PayPal, to Kristen" />
                   {config && <Info label="Venue" value={venueSummary(config)} />}
                 </div>
@@ -182,12 +195,12 @@ export default function BookingClient() {
             <h2 className="font-spartan font-semibold text-[28px] md:text-[34px] mb-1">1. Pick your slots</h2>
             <p className="text-text-dark/65 mb-6">Tap a time to select it, tap again to unselect. You can book more than one.</p>
             {loadError && <ErrorBox>{loadError}</ErrorBox>}
-            {!slots && !loadError && (
+            {!avail && !loadError && (
               <p className="text-text-dark/60 py-10 text-center">
                 <Spinner /> Loading Kristen&apos;s availability…
               </p>
             )}
-            {slots && config && <SlotPicker slots={slots} selected={selected} onToggle={toggle} config={config} />}
+            {avail && config && <SlotPicker avail={avail} selected={selected} onToggle={toggle} config={config} />}
           </div>
         </section>
 
@@ -200,17 +213,25 @@ export default function BookingClient() {
               {selected.size > 0 && (
                 <div className="rounded-xl p-4 text-sm" style={{ backgroundColor: accentTint(0.08) }}>
                   <p className="font-semibold mb-1.5">Your picks</p>
-                  <ul className="space-y-0.5 mb-2">
-                    {sortSlotIds([...selected]).map((id) => (
-                      <li key={id} className="flex justify-between gap-2">
-                        <span>{slotLabel(id)}</span>
-                        <button type="button" onClick={() => toggle(id)} className="text-xs underline text-text-dark/50 hover:text-red-600">
-                          remove
-                        </button>
+                  <ul className="space-y-1.5 mb-2">
+                    {sortedPicks.map((p) => (
+                      <li key={p.id} className="flex flex-wrap items-center justify-between gap-2">
+                        <span>{slotLabel(p.id, p.minutes)}</span>
+                        <span className="flex items-center gap-2">
+                          <LengthToggle
+                            minutes={p.minutes}
+                            canLong={!!avail && !!config && canBeLong(config, avail, selected, p.id)}
+                            onChange={(m) => setLength(p.id, m)}
+                          />
+                          <button type="button" onClick={() => toggle(p.id)} className="text-xs underline text-text-dark/50 hover:text-red-600">
+                            remove
+                          </button>
+                        </span>
                       </li>
                     ))}
                   </ul>
-                  <PriceLine lessons={selected.size} rate={rate} />
+                  <p className="text-xs text-text-dark/55 mb-2">45 min is ${rate?.usd ?? 90}; 60 min is ${Math.round(((rate?.usd ?? 90) * 60) / 45)}.</p>
+                  <PriceLine lessons={selected.size} rate={rate} minutes={pickMinutes} />
                 </div>
               )}
               <ContactFields value={contact} onChange={setContact} />
@@ -248,7 +269,7 @@ export default function BookingClient() {
           <div className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-text-dark/10 shadow-[0_-8px_24px_rgba(0,0,0,0.08)]">
             <div className="max-w-[1100px] mx-auto px-[5%] py-3 flex items-center justify-between gap-3">
               <p className="text-sm">
-                <PriceLine lessons={selected.size} rate={rate} />
+                <PriceLine lessons={selected.size} rate={rate} minutes={pickMinutes} />
               </p>
               <button
                 onClick={() => formRef.current?.scrollIntoView({ behavior: 'smooth' })}

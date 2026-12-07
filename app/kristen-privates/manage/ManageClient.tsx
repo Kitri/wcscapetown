@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Header from '@/components/Header';
-import SlotPicker, { ACCENT, accentTint } from '@/components/kristen-privates/SlotPicker';
+import SlotPicker, { ACCENT, LengthToggle, accentTint, canBeLong, picksFrom } from '@/components/kristen-privates/SlotPicker';
 import {
   Contact,
   ContactFields,
@@ -199,7 +199,7 @@ function BookingView({
           surname: booking.surname,
           phone: booking.phone,
           email: booking.email,
-          slots: booking.slots.map((s) => s.id).filter((x) => x !== id),
+          slots: booking.slots.filter((x) => x.id !== id).map((x) => ({ id: x.id, minutes: x.minutes })),
         }),
       });
       const data = await res.json();
@@ -379,8 +379,8 @@ function BookingView({
 }
 
 function EditBooking({ booking, onClose, onSaved }: { booking: Booking; onClose: () => void; onSaved: () => void }) {
-  const { slots, rate, config, error: loadError, reload } = useAvailability(booking.code);
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(booking.slots.map((s) => s.id)));
+  const { avail, rate, config, error: loadError, reload } = useAvailability(booking.code);
+  const [selected, setSelected] = useState<Map<string, number>>(() => new Map(booking.slots.map((s) => [s.id, s.minutes])));
   const [contact, setContact] = useState<Contact>({
     firstName: booking.firstName,
     surname: booking.surname,
@@ -392,15 +392,23 @@ function EditBooking({ booking, onClose, onSaved }: { booking: Booking; onClose:
 
   const toggle = (id: string) =>
     setSelected((prev) => {
-      const next = new Set(prev);
+      const next = new Map(prev);
       if (next.has(id)) next.delete(id);
-      else next.add(id);
+      else next.set(id, booking.slots.find((s) => s.id === id)?.minutes ?? 45);
+      return next;
+    });
+  const setLength = (id: string, minutes: number) =>
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (next.has(id)) next.set(id, minutes);
       return next;
     });
 
-  const original = new Set(booking.slots.map((s) => s.id));
-  const added = sortSlotIds([...selected].filter((id) => !original.has(id)));
-  const removed = sortSlotIds([...original].filter((id) => !selected.has(id)));
+  const sortedPicks = picksFrom(selected).sort((a, b) => a.id.localeCompare(b.id));
+  const original = new Map(booking.slots.map((s) => [s.id, s.minutes]));
+  const added = sortedPicks.filter((p) => !original.has(p.id));
+  const removed = sortSlotIds([...original.keys()].filter((id) => !selected.has(id)));
+  const resized = sortedPicks.filter((p) => original.has(p.id) && original.get(p.id) !== p.minutes);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -414,7 +422,7 @@ function EditBooking({ booking, onClose, onSaved }: { booking: Booking; onClose:
       const res = await fetch('/api/kristen-privates/booking', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: booking.code, ...contact, slots: [...selected] }),
+        body: JSON.stringify({ code: booking.code, ...contact, slots: sortedPicks }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -436,18 +444,40 @@ function EditBooking({ booking, onClose, onSaved }: { booking: Booking; onClose:
         <h2 className="font-spartan font-semibold text-2xl mb-1">Change your lessons</h2>
         <p className="text-text-dark/65 mb-5">Your current lessons are selected. Tap to unselect, or tap new times to add them.</p>
         {loadError && <ErrorBox>{loadError}</ErrorBox>}
-        {!slots && !loadError && (
+        {!avail && !loadError && (
           <p className="text-text-dark/60 py-8 text-center">
             <Spinner /> Loading…
           </p>
         )}
-        {slots && <SlotPicker slots={slots} selected={selected} onToggle={toggle} config={config ?? booking.config} />}
+        {avail && <SlotPicker avail={avail} selected={selected} onToggle={toggle} config={config ?? booking.config} />}
       </div>
 
       <div className="max-w-[640px] bg-white rounded-2xl p-6 shadow-sm space-y-5">
-        {(added.length > 0 || removed.length > 0) && (
+        {sortedPicks.length > 0 && (
+          <div className="text-sm">
+            <p className="font-semibold mb-1.5">Your lessons</p>
+            <ul className="space-y-1.5">
+              {sortedPicks.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{slotLabel(p.id, p.minutes)}</span>
+                  {p.minutes === 45 || p.minutes === 60 ? (
+                    <LengthToggle
+                      minutes={p.minutes}
+                      canLong={!!avail && canBeLong(config ?? booking.config, avail, selected, p.id)}
+                      onChange={(m) => setLength(p.id, m)}
+                    />
+                  ) : (
+                    <span className="text-xs text-text-dark/55">{p.minutes} min (set by Kristen)</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {(added.length > 0 || removed.length > 0 || resized.length > 0) && (
           <div className="text-sm rounded-xl p-4" style={{ backgroundColor: accentTint(0.08) }}>
-            {added.length > 0 && <p><strong>Adding:</strong> {added.map((id) => slotLabel(id)).join('; ')}</p>}
+            {added.length > 0 && <p><strong>Adding:</strong> {added.map((p) => slotLabel(p.id, p.minutes)).join('; ')}</p>}
+            {resized.length > 0 && <p><strong>Changing length:</strong> {resized.map((p) => slotLabel(p.id, p.minutes)).join('; ')}</p>}
             {removed.length > 0 && <p><strong>Removing:</strong> {removed.map((id) => slotLabel(id, booking.slots.find((x) => x.id === id)?.minutes)).join('; ')}</p>}
           </div>
         )}
@@ -468,7 +498,7 @@ function EditBooking({ booking, onClose, onSaved }: { booking: Booking; onClose:
           <PriceLine
             lessons={selected.size}
             rate={rate ?? booking.rate}
-            minutes={[...selected].map((id) => booking.slots.find((x) => x.id === id)?.minutes ?? 45)}
+            minutes={sortedPicks.map((p) => p.minutes)}
           />
           <button type="submit" disabled={busy} className="shrink-0 text-white px-5 py-2.5 rounded-lg font-semibold disabled:opacity-60" style={{ backgroundColor: ACCENT }}>
             Save

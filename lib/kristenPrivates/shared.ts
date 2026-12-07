@@ -485,6 +485,117 @@ export function maxBreakEnd(config: PrivatesConfig, items: PlanItem[], dateKey: 
   return limit;
 }
 
+// ── Student picks (45 or 60 min) ──────────────────────────────────────────
+
+export const LESSON_LENGTHS = [45, 60];
+export type Pick = { id: string; minutes: number };
+
+/** What the public pages get: enough to lay out the day, but no names or numbers. */
+export type PublicAvailability = {
+  others: Pick[]; // lessons booked by other people
+  breaks: BreakInput[]; // Kristen's own breaks
+  released: string[]; // automatic breaks Kristen released
+  mine: Pick[]; // this booking's lessons (when editing with a code)
+};
+
+/** The day as it would look with these picks booked (open times shift around them). */
+export function tentativePlan(config: PrivatesConfig, avail: PublicAvailability, picks: Pick[]): PlanItem[] {
+  return buildPlanWithAutoBreaks(config, [...avail.others, ...picks], avail.breaks, new Set(avail.released));
+}
+
+/** Longest a lesson starting at `startMinutes` could be before it runs into something (or the end of its window). */
+export function roomFor(config: PrivatesConfig, items: PlanItem[], dateKey: string, startMinutes: number): number {
+  const day = dayDefs(config).find((d) => d.dateKey === dateKey);
+  if (!day) return 0;
+  const w = day.windows.find(([a, b]) => startMinutes >= toMinutes(a) && startMinutes < toMinutes(b));
+  if (!w) return 0;
+  let limit = toMinutes(w[1]);
+  for (const it of items) {
+    if (it.dateKey !== dateKey || it.startMinutes <= startMinutes) continue;
+    if (it.kind === "lesson" && it.booked) limit = Math.min(limit, it.startMinutes - GAP_MINUTES);
+    if (it.kind === "break" && !it.auto) limit = Math.min(limit, it.startMinutes);
+  }
+  return limit - startMinutes;
+}
+
+/**
+ * Checks a set of picks against the day. `keep` are lessons the person already holds
+ * (allowed as they are). Returns the picks that can't be booked, with a reason.
+ */
+export function validatePicks(
+  config: PrivatesConfig,
+  avail: PublicAvailability,
+  picks: Pick[],
+  keep: Map<string, number> = new Map()
+): Array<{ id: string; reason: string }> {
+  const bad: Array<{ id: string; reason: string }> = [];
+  const released = new Set(avail.released);
+  const items = tentativePlan(config, avail, picks);
+  const lessons = items.filter((i): i is PlanLesson => i.kind === "lesson");
+  const bookedSet = new Set([...avail.others.map((o) => o.id), ...picks.map((p) => p.id)]);
+
+  for (const pk of picks) {
+    if (keep.get(pk.id) === pk.minutes) continue; // unchanged lesson they already hold
+    const p = parseLessonId(pk.id);
+    const day = p && dayDefs(config).find((d) => d.dateKey === p.dateKey);
+    if (!p || !day) {
+      bad.push({ id: pk.id, reason: "isn't one of Kristen's times" });
+      continue;
+    }
+    if (!LESSON_LENGTHS.includes(pk.minutes)) {
+      bad.push({ id: pk.id, reason: "has an unsupported length" });
+      continue;
+    }
+    const s0 = toMinutes(p.start);
+    const e0 = s0 + pk.minutes;
+    if (s0 % 5 !== 0 || !day.windows.some(([a, b]) => s0 >= toMinutes(a) && e0 <= toMinutes(b))) {
+      bad.push({ id: pk.id, reason: "is outside Kristen's available times" });
+      continue;
+    }
+    const overlaps = (o: Pick, gapAfter = true) => {
+      const q = parseLessonId(o.id);
+      if (!q || q.dateKey !== p.dateKey) return false;
+      const os = toMinutes(q.start);
+      const g = gapAfter ? GAP_MINUTES : 0;
+      return s0 < os + o.minutes + g && os < e0 + g;
+    };
+    const hitsOwn = picks.some((x) => x.id !== pk.id && overlaps(x));
+    const hitsOther =
+      avail.others.some((o) => overlaps(o)) ||
+      avail.breaks.some((b) => b.dateKey === p.dateKey && s0 < toMinutes(b.start) + b.minutes && toMinutes(b.start) < e0);
+    if (hitsOwn || hitsOther) {
+      // Would the standard length have fitted?
+      const e45 = s0 + LESSON_MINUTES;
+      const fits45 =
+        pk.minutes > LESSON_MINUTES &&
+        ![...avail.others, ...picks.filter((x) => x.id !== pk.id)].some((o) => {
+          const q = parseLessonId(o.id);
+          if (!q || q.dateKey !== p.dateKey) return false;
+          const os = toMinutes(q.start);
+          return s0 < os + o.minutes + GAP_MINUTES && os < e45 + GAP_MINUTES;
+        }) &&
+        !avail.breaks.some((b) => b.dateKey === p.dateKey && s0 < toMinutes(b.start) + b.minutes && toMinutes(b.start) < e45);
+      bad.push({
+        id: pk.id,
+        reason: fits45
+          ? "only has room for 45 minutes"
+          : hitsOwn && !hitsOther
+            ? "overlaps another of your picks"
+            : "is no longer free",
+      });
+      continue;
+    }
+    if (config.maxConsecutive > 0 && !released.has(pk.id)) {
+      const without = new Set(bookedSet);
+      without.delete(pk.id);
+      if (runLengthIfBooked(pk.id, without, lessons) > config.maxConsecutive) {
+        bad.push({ id: pk.id, reason: `would be more than ${config.maxConsecutive} lessons in a row for Kristen` });
+      }
+    }
+  }
+  return bad;
+}
+
 // ── Consecutive-lesson rule ───────────────────────────────────────────────
 
 type LessonLike = { id: string; dateKey: string; startMinutes: number; minutes?: number };
@@ -517,34 +628,6 @@ export function lessonState(
   return runLengthIfBooked(id, booked, lessons) > maxConsecutive ? "auto-break" : "available";
 }
 
-/**
- * Which of `wanted` can't be booked on top of `othersBooked`?
- * `lessons` is the current plan's lessons; `keep` are slots the person already holds.
- */
-export function findUnbookable(
-  wanted: string[],
-  othersBooked: Set<string>,
-  lessons: LessonLike[],
-  released: Set<string>,
-  maxConsecutive: number,
-  keep: Set<string> = new Set()
-): string[] {
-  const known = new Set(lessons.map((l) => l.id));
-  const all = new Set([...othersBooked, ...wanted]);
-  const bad: string[] = [];
-  for (const id of wanted) {
-    if (keep.has(id)) continue;
-    if (!known.has(id) || othersBooked.has(id)) {
-      bad.push(id);
-      continue;
-    }
-    if (released.has(id) || maxConsecutive <= 0) continue;
-    const without = new Set(all);
-    without.delete(id);
-    if (runLengthIfBooked(id, without, lessons) > maxConsecutive) bad.push(id);
-  }
-  return bad;
-}
 
 // ── Labels & formatting ───────────────────────────────────────────────────
 
@@ -574,13 +657,6 @@ export function sortSlotIds(ids: string[]): string[] {
   return [...ids].sort();
 }
 
-export function formatDuration(lessons: number): string {
-  const mins = lessons * LESSON_MINUTES;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  if (h === 0) return `${m} min`;
-  return m === 0 ? `${h}h` : `${h}h${String(m).padStart(2, "0")}`;
-}
 
 export function normalizeCode(raw: string): string {
   const cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -588,19 +664,6 @@ export function normalizeCode(raw: string): string {
   return body.length === 6 ? `KW-${body}` : "";
 }
 
-/** Lesson as the public pages see it: no names or numbers. */
-export type PublicSlot = {
-  id: string;
-  dateKey: string;
-  start: string;
-  end: string;
-  startMinutes: number;
-  minutes: number;
-  windowIndex: number;
-  takenByOther: boolean;
-  released: boolean;
-  mine: boolean;
-};
 
 export type RateInfo = {
   usd: number;
