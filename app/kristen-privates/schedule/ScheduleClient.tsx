@@ -300,7 +300,7 @@ export default function ScheduleClient({ initialRole }: { initialRole: ActorRole
 
                     <VenueEditor
                       key={`${day.dateKey}-${data.venues[day.dateKey] ?? ''}`}
-                      hint={day.venueHint}
+                      hint={day.address ? `${day.address} (from Settings)` : `${day.venueHint} (address not shared yet)`}
                       value={data.venues[day.dateKey] ?? ''}
                       busy={busy === `venue-${day.dateKey}`}
                       onSave={(location) => act(`venue-${day.dateKey}`, { action: 'set-venue', dateKey: day.dateKey, location })}
@@ -409,7 +409,7 @@ function VenueEditor({ hint, value, busy, onSave }: { hint: string; value: strin
         <input
           value={v}
           onChange={(e) => setV(e.target.value)}
-          placeholder={`${hint} (address not shared yet)`}
+          placeholder={hint}
           className="flex-1 min-w-0 border border-text-dark/15 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#1C8AD1]"
         />
         {dirty && (

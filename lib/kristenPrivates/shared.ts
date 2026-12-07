@@ -33,7 +33,8 @@ export type DayEvent = {
 
 export type DayConfig = {
   dateKey: string; // YYYY-MM-DD
-  venueHint: string; // public, shown before an address is set
+  venueHint: string; // public, shown on the booking page
+  address?: string; // full address for booked students; blank = "shared closer to the time"
   windows: Array<[string, string]>; // availability windows, HH:MM local (SAST)
   note?: string; // shown between windows, e.g. "Group intensive 15:00–17:00"
   events?: DayEvent[]; // Kristen's other commitments that day (not bookable); shown on her schedule
@@ -56,6 +57,7 @@ export const DEFAULT_CONFIG: PrivatesConfig = {
     {
       dateKey: "2026-12-14",
       venueHint: "Havana Nights",
+      address: "Havana Nights, Plumstead",
       windows: [["13:00", "19:00"]],
       events: [
         { title: "All-level class", start: "19:30", end: "20:30", location: "Havana Nights" },
@@ -78,6 +80,9 @@ export const DEFAULT_CONFIG: PrivatesConfig = {
 
 const DEFAULT_CONFIG_EVENTS: Record<string, DayEvent[]> = Object.fromEntries(
   DEFAULT_CONFIG.days.map((d) => [d.dateKey, d.events ?? []])
+);
+const DEFAULT_CONFIG_ADDRESS: Record<string, string | undefined> = Object.fromEntries(
+  DEFAULT_CONFIG.days.map((d) => [d.dateKey, d.address])
 );
 
 export type DayDef = DayConfig & {
@@ -188,6 +193,10 @@ export function validateConfig(raw: unknown): PrivatesConfig | { error: string }
     days.push({
       dateKey,
       venueHint: String(rd.venueHint ?? "").trim().slice(0, 120),
+      // Saved settings from before addresses existed: keep the default address for that date.
+      address:
+        (rd.address === undefined ? DEFAULT_CONFIG_ADDRESS[dateKey] : String(rd.address ?? "").trim().slice(0, 200)) ||
+        undefined,
       note: String(rd.note ?? "").trim().slice(0, 120) || undefined,
       windows,
       events,

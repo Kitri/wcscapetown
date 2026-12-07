@@ -126,6 +126,15 @@ export default function SettingsPanel({
                         <label className={label}>Venue students see before the address</label>
                         <input className={input} value={day.venueHint} placeholder="e.g. Clovelly" onChange={(e) => updateDay(i, (d) => void (d.venueHint = e.target.value))} />
                       </div>
+                      <div className="sm:col-span-2">
+                        <label className={label}>Address booked students get (leave blank until it&apos;s confirmed)</label>
+                        <input
+                          className={input}
+                          value={day.address ?? ''}
+                          placeholder="e.g. Havana Nights, Plumstead"
+                          onChange={(e) => updateDay(i, (d) => void (d.address = e.target.value))}
+                        />
+                      </div>
                     </div>
 
                     <div>

@@ -220,7 +220,8 @@ export function locationFor(d: Derived, row: Entry): string {
   const venue = d.venues.get(row.dateKey)?.location;
   if (venue) return venue;
   const day = dayDefs(d.config).find((x) => x.dateKey === row.dateKey);
-  return `${day?.venueHint ?? "Cape Town"}. The full address will be shared on your booking page closer to the time.`;
+  if (day?.address) return day.address;
+  return `${day?.venueHint || "Cape Town"}. The full address will be shared on your booking page closer to the time.`;
 }
 
 // ── Writes ────────────────────────────────────────────────────────────────
