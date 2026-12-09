@@ -8,6 +8,10 @@ export const dynamic = "force-dynamic";
 const BREAK_START = new Date(2026, 11, 18); // first day with no Mon/Thu sessions
 const BREAK_END = new Date(2027, 0, 11); // classes restart
 
+// Special all-level class with Kristen Wallace on Mon 14 Dec 2026 (subsidised by WCS Cape Town).
+// Shown until the end of 14 Dec.
+const KRISTEN_CLASS_END = new Date(2026, 11, 15);
+
 function getNextOccurrence(targetDay: number, skipBreak = false): string {
   const now = new Date();
   const dayOfWeek = now.getDay();
@@ -28,6 +32,7 @@ export default function WhatsOn() {
   const today = new Date();
   const BEFORE_BREAK = today < BREAK_START; // small note under Upcoming Events
   const ON_BREAK = today >= BREAK_START && today < BREAK_END; // "we're on break" banner at the top
+  const SHOW_KRISTEN_CLASS = today < KRISTEN_CLASS_END;
   const nextMonday = getNextOccurrence(1, true);
   const nextWednesday = getNextOccurrence(3);
   const nextThursday = getNextOccurrence(4, true);
@@ -87,7 +92,9 @@ export default function WhatsOn() {
                   {nextMonday === "Tonight!" ? "🎉 Tonight!" : `Next class: ${nextMonday}`}
                 </p>
                 {BEFORE_BREAK && (
-                  <p className="text-xs italic mt-1 text-text-dark/60">Last class for the year: 14 Dec</p>
+                  <p className="text-xs italic mt-1 text-text-dark/60">
+                    {SHOW_KRISTEN_CLASS ? "Last class for the year: 14 Dec · taught by Kristen Wallace" : "Last class for the year: 14 Dec"}
+                  </p>
                 )}
               </a>
               
@@ -134,6 +141,36 @@ export default function WhatsOn() {
 
             <h2 className="font-spartan font-semibold text-2xl text-center mb-8">Upcoming Events</h2>
             <div className="grid grid-cols-1 gap-6 justify-items-center">
+              {/* Kristen Wallace all-level Monday class - 14 December */}
+              {SHOW_KRISTEN_CLASS && (
+              <a
+                href="#monday-classes"
+                className="group rounded-2xl transition-all hover:shadow-xl w-full max-w-3xl border-2 border-yellow-accent/60 bg-yellow-accent/10 p-6 md:p-8"
+              >
+                <div className="inline-block bg-yellow-accent text-text-dark px-4 py-1.5 rounded-full font-semibold text-xs mb-4">
+                  SPECIAL MONDAY CLASS · MON 14 DEC
+                </div>
+                <h3 className="font-spartan font-semibold text-2xl mb-1">All-Level Class with Kristen Wallace</h3>
+                <p className="text-sm text-text-dark/60 mb-3">
+                  Our last Monday class of the year, taught by international instructor Kristen Wallace
+                </p>
+                <div className="space-y-1 text-sm text-text-dark/80 mb-4">
+                  <p><span className="font-semibold">📅 When:</span> Monday 14 December · 7:30–8:30 PM, followed by our social</p>
+                  <p><span className="font-semibold">📍 Where:</span> Havana Nights, Plumstead</p>
+                  <p><span className="font-semibold">💰 Cost:</span> R100 per person (class &amp; social), our usual Monday price</p>
+                  <p><span className="font-semibold">🌟 Level:</span> All levels welcome, including newcomers</p>
+                </div>
+                <div className="rounded-lg bg-white/70 px-4 py-3 text-sm text-text-dark/80">
+                  <p className="font-semibold mb-1">💛 Our way of giving back</p>
+                  <p>
+                    West Coast Swing Cape Town is subsidising this class so that everyone in our community can learn from an
+                    international instructor at our normal local price. We&apos;re covering the difference ourselves as a thank
+                    you to the community that keeps us dancing all year.
+                  </p>
+                </div>
+              </a>
+              )}
+
               {/* Kristen Wallace Intensive - 16 December */}
               <a
                 href="/kristen-intensive"
@@ -188,6 +225,17 @@ export default function WhatsOn() {
             <h2 className="font-spartan font-semibold text-[28px] md:text-[36px] text-center mb-6">
               Monday Classes & Social
             </h2>
+
+            {SHOW_KRISTEN_CLASS && (
+              <div className="max-w-3xl mx-auto mb-8 rounded-xl border-2 border-yellow-accent/60 bg-white/70 px-5 py-4 text-center">
+                <p className="font-semibold mb-1">✨ Special schedule on Monday 14 December</p>
+                <p className="text-sm text-text-dark/80">
+                  Instead of our usual classes, Kristen Wallace will teach one <span className="font-semibold">all-level class from 7:30 to 8:30 PM</span>,
+                  followed by the social. It&apos;s still <span className="font-semibold">R100</span>: West Coast Swing Cape Town is subsidising
+                  the class as our way of giving back to the community, so you can learn from an international instructor at local cost.
+                </p>
+              </div>
+            )}
 
             <div className="grid md:grid-cols-2 gap-8">
               {/* Left Column - Class Flow */}
