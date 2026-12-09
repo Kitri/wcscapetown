@@ -68,11 +68,11 @@ export const DEFAULT_CONFIG: PrivatesConfig = {
     {
       dateKey: "2026-12-16",
       venueHint: "Clovelly",
-      windows: [
-        ["13:00", "13:45"],
-        ["18:00", "21:00"],
+      windows: [["13:00", "13:45"]],
+      events: [
+        { title: "Group intensive", start: "15:00", end: "17:00", location: "Pinelands North Primary School" },
+        { title: "Down to Earth Market? (tentative)", start: "18:00", end: "20:00" },
       ],
-      note: "Group intensive 15:00–17:00",
     },
     { dateKey: "2026-12-17", venueHint: "Clovelly", windows: [["13:00", "21:00"]] },
   ],
