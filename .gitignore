@@ -82,3 +82,6 @@ DEPLOYMENT.md
 share-env
 
 .preview-tmp
+
+# Original iPhone audition videos (too big for git; the .mp4 versions are served)
+public/images/routine/*.mov

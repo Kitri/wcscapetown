@@ -1,0 +1,108 @@
+import { createHash, randomUUID } from "crypto";
+import { cookies, headers } from "next/headers";
+import { appendToSheet, ensureSheetTab, getSheetValues, updateSheetValues } from "@/lib/googleSheets";
+import { Ballot, RoutineConfig, defaultConfig, sanitizeBallot } from "@/lib/routineVote/shared";
+
+// Stored in the "Routine Vote" spreadsheet (must be shared with the service account as Editor), two tabs:
+//   "Routine Vote Config"  A2 holds the config as JSON (edited from /routine-vote/admin)
+//   "Routine Vote"         one row per submission; a voter's latest row in the current round counts
+const SHEET_ID = process.env.SHEET_ID_ROUTINE_VOTE ?? "1TOSIS78sjgzKv8rbneQk-W6XANE57PbNAUK_9IJU21o";
+const CONFIG_TAB = "Routine Vote Config";
+const VOTES_TAB = "Routine Vote";
+const VOTE_HEADERS = ["Timestamp", "Round", "Voter", "Device", "Network", "Ballot (JSON)", "Ballot (names)"];
+
+export const VOTER_COOKIE = "rv_voter";
+const ADMIN_COOKIE = "rv_admin";
+
+let tabsReady = false;
+async function ensureTabs() {
+  if (tabsReady) return;
+  await ensureSheetTab(SHEET_ID, CONFIG_TAB, ["Config (JSON) — edit from /routine-vote/admin"]);
+  await ensureSheetTab(SHEET_ID, VOTES_TAB, VOTE_HEADERS);
+  tabsReady = true;
+}
+
+export async function loadConfig(): Promise<RoutineConfig> {
+  await ensureTabs();
+  const rows = await getSheetValues(SHEET_ID, `'${CONFIG_TAB}'!A2`);
+  const raw = rows[0]?.[0];
+  if (!raw) return defaultConfig();
+  try {
+    return { ...defaultConfig(), ...(JSON.parse(raw) as Partial<RoutineConfig>) };
+  } catch {
+    return defaultConfig();
+  }
+}
+
+export async function saveConfig(cfg: RoutineConfig): Promise<void> {
+  await ensureTabs();
+  await updateSheetValues(SHEET_ID, `'${CONFIG_TAB}'!A2`, [[JSON.stringify(cfg)]]);
+}
+
+export type StoredVote = { voter: string; device: string; network: string; ballot: Ballot; at: string };
+
+/** Latest vote per voter in the given round. */
+export async function loadVotes(cfg: RoutineConfig): Promise<StoredVote[]> {
+  await ensureTabs();
+  const rows = await getSheetValues(SHEET_ID, `'${VOTES_TAB}'!A:F`);
+  const latest = new Map<string, StoredVote>();
+  rows.slice(1).forEach((r) => {
+    if (Number(r[1]) !== cfg.round) return;
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(String(r[5] ?? ""));
+    } catch {
+      return;
+    }
+    const ballot = sanitizeBallot(cfg, parsed);
+    if (!ballot) return;
+    const v = { at: r[0] ?? "", voter: r[2] ?? "", device: r[3] ?? "", network: r[4] ?? "", ballot };
+    // Same browser cookie OR same device id = same person; keep only their latest.
+    for (const [k, old] of latest) {
+      if ((v.voter && old.voter === v.voter) || (v.device && old.device === v.device)) latest.delete(k);
+    }
+    latest.set(v.voter || v.device, v);
+  });
+  return [...latest.values()];
+}
+
+export async function appendVote(cfg: RoutineConfig, v: Omit<StoredVote, "at">, names: string): Promise<void> {
+  await ensureTabs();
+  await appendToSheet(SHEET_ID, `'${VOTES_TAB}'!A:G`, [
+    [new Date().toISOString(), cfg.round, v.voter, v.device, v.network, JSON.stringify(v.ballot), names],
+  ]);
+}
+
+/** Anonymous voter id from a long-lived cookie (created if missing). */
+export async function voterId(): Promise<{ id: string; isNew: boolean }> {
+  const jar = await cookies();
+  const existing = jar.get(VOTER_COOKIE)?.value;
+  if (existing && /^[\w-]{8,64}$/.test(existing)) return { id: existing, isNew: false };
+  return { id: randomUUID(), isNew: true };
+}
+
+/** Short one-way hash of the network address — only used to spot obvious ballot stuffing. */
+export async function networkHash(): Promise<string> {
+  const h = await headers();
+  const ip = (h.get("x-forwarded-for") ?? "").split(",")[0].trim() || h.get("x-real-ip") || "";
+  return ip ? createHash("sha256").update(`routine-vote:${ip}`).digest("hex").slice(0, 8) : "";
+}
+
+// ── Admin auth ────────────────────────────────────────────────────────────
+function adminPasscode(): string {
+  return process.env.ROUTINE_VOTE_PASSCODE ?? process.env.PRO_PRIVATES_PASSCODE ?? "";
+}
+function adminToken(passcode: string): string {
+  return createHash("sha256").update(`routine-vote:admin:${passcode}`).digest("hex");
+}
+export function tokenForAdminPasscode(passcode: string): string | null {
+  const real = adminPasscode();
+  return real && passcode === real ? adminToken(real) : null;
+}
+export async function isAdmin(): Promise<boolean> {
+  const real = adminPasscode();
+  if (!real) return false;
+  const jar = await cookies();
+  return jar.get(ADMIN_COOKIE)?.value === adminToken(real);
+}
+export const ROUTINE_VOTE_ADMIN_COOKIE = ADMIN_COOKIE;
