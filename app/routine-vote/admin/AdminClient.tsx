@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { COUPLES_NEEDED, NETWORK_CAP, Results, RoutineConfig, WEIGHTS, allPairs, pairId, pairName } from '@/lib/routineVote/shared';
+import { COUPLES_NEEDED, NETWORK_CAP, Results, RoutineConfig, WEIGHTS, allPairs, pairId, pairName, suggestFormation } from '@/lib/routineVote/shared';
 
 const input = 'w-full rounded-lg border border-text-dark/20 bg-white px-3 py-2';
 const card = 'rounded-2xl bg-white p-5 shadow-sm';
@@ -123,6 +123,7 @@ export default function AdminClient({ initialAuthed }: { initialAuthed: boolean 
   const couple = new Map(results?.couples.map((t) => [t.id, t]) ?? []);
   const maxPts = Math.max(1, ...(results?.couples.map((t) => t.points) ?? [0]));
   const hasVotes = !!results && results.voters > 0;
+  const formation = top[0] ? suggestFormation(top[0].scores) : null;
 
   return (
     <main className="mx-auto max-w-[900px] space-y-6 px-5 py-8 pb-32">
@@ -183,10 +184,49 @@ export default function AdminClient({ initialAuthed }: { initialAuthed: boolean 
                   className={`rounded-xl px-4 py-3 ${i === 0 ? 'bg-yellow-accent/40' : 'bg-cloud-dancer'}`}
                 >
                   <span className="mr-3 font-bold">{l.points} pts</span>
-                  {l.pairs.map((id) => pairName(cfg, id)).join('  ·  ')}
+                  {l.pairs.map((id, j) => `${pairName(cfg, id)} (${l.scores[j]})`).join('  ·  ')}
                 </li>
               ))}
             </ol>
+
+            {formation && top[0] && (
+              <>
+                <h3 className="mt-6 font-semibold">Suggested formation</h3>
+                <div className="mt-2 rounded-xl bg-cloud-dancer p-4">
+                  <p className="font-semibold">
+                    {formation.kind === 'one-front'
+                      ? 'One couple in front, two behind'
+                      : 'Two couples in front, one in the middle at the back'}
+                    {formation.close && <span className="ml-2 text-pink-accent">(close call)</span>}
+                  </p>
+                  <div className="mx-auto mt-4 max-w-md space-y-3 text-center text-sm">
+                    <div className="text-xs uppercase tracking-wide text-text-dark/50">Back</div>
+                    <div className="flex justify-center gap-3">
+                      {(formation.kind === 'one-front' ? [1, 2] : [2]).map((i) => (
+                        <div key={i} className="min-w-[40%] rounded-lg bg-white px-3 py-2 shadow-sm">
+                          {pairName(cfg, top[0].pairs[i])}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex justify-center gap-3">
+                      {(formation.kind === 'one-front' ? [0] : [0, 1]).map((i) => (
+                        <div key={i} className="min-w-[40%] rounded-lg bg-yellow-accent/50 px-3 py-2 font-semibold shadow-sm">
+                          {pairName(cfg, top[0].pairs[i])}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="text-xs uppercase tracking-wide text-text-dark/50">Front · audience</div>
+                  </div>
+                  <p className="mt-4 text-sm text-text-dark/70">
+                    {`Couple 1 is ${formation.gaps[0]} pts ahead of couple 2, and couple 2 is ${formation.gaps[1]} pts ahead of couple 3. `}
+                    {formation.kind === 'one-front'
+                      ? 'The bigger gap is after couple 1, so they stand out: front and centre.'
+                      : 'The bigger gap is after couple 2, so couples 1 and 2 are the strong pair: both in front.'}
+                    {formation.close && ' The two gaps are close, so either formation is fair: your call.'}
+                  </p>
+                </div>
+              </>
+            )}
 
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
               {(
@@ -197,13 +237,21 @@ export default function AdminClient({ initialAuthed }: { initialAuthed: boolean 
               ).map(([label, list, names]) => (
                 <div key={label}>
                   <h3 className="font-semibold">{label}</h3>
+                  <p className="text-xs text-text-dark/60">★ = times ranked best · ranking points · average rank</p>
                   <ol className="mt-2 space-y-1 text-sm">
                     {list.map((d) => (
-                      <li key={d.index} className="flex justify-between rounded-lg bg-cloud-dancer px-3 py-2">
-                        <span>{names[d.index]}</span>
-                        <span className="text-text-dark/60">
-                          {`${d.points} pts · avg rank ${d.avgRank.toFixed(1)}`}
-                        </span>
+                      <li key={d.index} className="rounded-lg bg-cloud-dancer px-3 py-2">
+                        <div className="flex justify-between">
+                          <span>
+                            <span className="font-medium">{names[d.index]}</span>
+                            <span className="ml-2 text-xs text-text-dark/60" title="Times ranked best">
+                              {`${d.rankCounts[0] ?? 0}★`}
+                            </span>
+                          </span>
+                          <span className="text-text-dark/60">
+                            {`${d.points} pts · avg rank ${d.avgRank.toFixed(1)}`}
+                          </span>
+                        </div>
                       </li>
                     ))}
                   </ol>

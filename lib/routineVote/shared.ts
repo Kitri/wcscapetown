@@ -127,8 +127,17 @@ export function sanitizeBallot(cfg: RoutineConfig, input: unknown): Ballot | nul
 }
 
 export type CoupleTally = { id: string; videoPicks: number; best: number; points: number };
-export type DancerTally = { index: number; points: number; avgRank: number };
-export type Lineup = { pairs: string[]; points: number };
+export type DancerTally = {
+  index: number;
+  points: number;
+  avgRank: number;
+  /** rankCounts[r] = how many voters put this dancer in place r + 1 */
+  rankCounts: number[];
+  /** how many times a couple with this dancer was picked as best in its video */
+  videoPicks: number;
+};
+/** pairs sorted strongest first; scores[i] is pairs[i]'s combined score */
+export type Lineup = { pairs: string[]; points: number; scores: number[] };
 export type Results = {
   voters: number;
   couples: CoupleTally[];
@@ -141,7 +150,14 @@ export function computeResults(cfg: RoutineConfig, ballots: Ballot[]): Results {
   const couples = new Map<string, CoupleTally>();
   for (const id of allPairs(cfg)) couples.set(id, { id, videoPicks: 0, best: 0, points: 0 });
 
-  const dancers = (n: number) => Array.from({ length: n }, (_, index) => ({ index, points: 0, rankSum: 0 }));
+  const dancers = (n: number) =>
+    Array.from({ length: n }, (_, index) => ({
+      index,
+      points: 0,
+      rankSum: 0,
+      rankCounts: Array.from({ length: n }, () => 0),
+      videoPicks: 0,
+    }));
   const leads = dancers(cfg.leads.length);
   const follows = dancers(cfg.follows.length);
 
@@ -152,6 +168,11 @@ export function computeResults(cfg: RoutineConfig, ballots: Ballot[]): Results {
         c.videoPicks += 1;
         c.points += WEIGHTS.VIDEO_PICK;
       }
+      const p = parsePairId(id);
+      if (p) {
+        if (leads[p.lead]) leads[p.lead].videoPicks += 1;
+        if (follows[p.follow]) follows[p.follow].videoPicks += 1;
+      }
     });
     const best = couples.get(b.best);
     if (best) {
@@ -161,16 +182,24 @@ export function computeResults(cfg: RoutineConfig, ballots: Ballot[]): Results {
     b.leadRank.forEach((li, r) => {
       leads[li].points += WEIGHTS.RANK[r] ?? 0;
       leads[li].rankSum += r + 1;
+      leads[li].rankCounts[r] += 1;
     });
     b.followRank.forEach((fi, r) => {
       follows[fi].points += WEIGHTS.RANK[r] ?? 0;
       follows[fi].rankSum += r + 1;
+      follows[fi].rankCounts[r] += 1;
     });
   }
 
   const finish = (list: typeof leads): DancerTally[] =>
     list
-      .map((d) => ({ index: d.index, points: d.points, avgRank: ballots.length ? d.rankSum / ballots.length : 0 }))
+      .map((d) => ({
+        index: d.index,
+        points: d.points,
+        avgRank: ballots.length ? d.rankSum / ballots.length : 0,
+        rankCounts: d.rankCounts,
+        videoPicks: d.videoPicks,
+      }))
       .sort((a, b) => b.points - a.points);
 
   // Combined score of a couple = couple votes + the lead's and the follow's individual ranking points.
@@ -183,7 +212,7 @@ export function computeResults(cfg: RoutineConfig, ballots: Ballot[]): Results {
   const lineups: Lineup[] = [];
   const pick = (start: number, chosen: string[]) => {
     if (chosen.length === COUPLES_NEEDED) {
-      lineups.push({ pairs: [...chosen], points: chosen.reduce((s, id) => s + combined(id), 0) });
+      lineups.push({ pairs: [...chosen], points: chosen.reduce((s, id) => s + combined(id), 0), scores: [] });
       return;
     }
     for (let i = start; i < ids.length; i++) {
@@ -197,7 +226,10 @@ export function computeResults(cfg: RoutineConfig, ballots: Ballot[]): Results {
   };
   pick(0, []);
   lineups.sort((a, b) => b.points - a.points);
-  lineups.forEach((l) => l.pairs.sort((a, b) => combined(b) - combined(a)));
+  lineups.forEach((l) => {
+    l.pairs.sort((a, b) => combined(b) - combined(a));
+    l.scores = l.pairs.map(combined);
+  });
 
   return {
     voters: ballots.length,
@@ -205,6 +237,35 @@ export function computeResults(cfg: RoutineConfig, ballots: Ballot[]): Results {
     leads: finish(leads),
     follows: finish(follows),
     lineups,
+  };
+}
+
+export type Formation = {
+  /** "one-front": couple 1 front centre, couples 2 and 3 behind.
+   *  "two-front": couples 1 and 2 in front, couple 3 in the middle at the back. */
+  kind: 'one-front' | 'two-front';
+  /** gap between couple 1 and 2, and between couple 2 and 3 (points) */
+  gaps: [number, number];
+  /** the gaps are within CLOSE_CALL of the top score of each other: a judgement call */
+  close: boolean;
+};
+
+/** Gaps that differ by less than this share of the top couple's score count as a close call. */
+export const CLOSE_CALL = 0.05;
+
+/**
+ * Formation for the night, from the 3 chosen couples' scores (strongest first).
+ * A bigger gap after couple 1 means one couple stands out: put them front and centre.
+ * A bigger gap after couple 2 means two strong couples: put them both in front.
+ */
+export function suggestFormation(scores: number[]): Formation | null {
+  if (scores.length < 3) return null;
+  const g1 = scores[0] - scores[1];
+  const g2 = scores[1] - scores[2];
+  return {
+    kind: g1 > g2 ? 'one-front' : 'two-front',
+    gaps: [g1, g2],
+    close: Math.abs(g1 - g2) <= Math.max(1, scores[0] * CLOSE_CALL),
   };
 }
 

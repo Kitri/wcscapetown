@@ -1,4 +1,4 @@
-import { Ballot, allPairs, computeResults, defaultConfig, pairName, sanitizeBallot, videoEmbed } from '../lib/routineVote/shared';
+import { Ballot, allPairs, computeResults, defaultConfig, pairName, sanitizeBallot, suggestFormation, videoEmbed } from '../lib/routineVote/shared';
 
 // Test rotation: video k pairs lead i with follow (i + k) % 4.
 const cfg = {
@@ -46,6 +46,23 @@ describe('routine vote', () => {
     expect(best).toContain('L1-F2');
     expect(r.leads[0].index === 0 || r.leads[0].index === 1).toBe(true);
     expect(r.couples.find((c) => c.id === 'L0-F0')).toMatchObject({ videoPicks: 2, best: 1 });
+  });
+
+  it('counts ranks and picks per dancer, and scores each lineup couple', () => {
+    const r = computeResults(cfg, [ballot(), ballot({ leadRank: [1, 0, 2, 3] })]);
+    const lead0 = r.leads.find((d) => d.index === 0)!;
+    expect(lead0.rankCounts).toEqual([1, 1, 0, 0]);
+    expect(lead0.videoPicks).toBe(8); // lead 0 is in every pick of both ballots
+    const best = r.lineups[0];
+    expect(best.scores).toHaveLength(3);
+    expect(best.scores[0]).toBeGreaterThanOrEqual(best.scores[1]);
+  });
+
+  it('suggests a formation from the gaps', () => {
+    expect(suggestFormation([30, 20, 18])).toMatchObject({ kind: 'one-front', gaps: [10, 2], close: false });
+    expect(suggestFormation([30, 28, 15])).toMatchObject({ kind: 'two-front', gaps: [2, 13], close: false });
+    expect(suggestFormation([30, 25, 20])?.close).toBe(true);
+    expect(suggestFormation([30, 25])).toBeNull();
   });
 
   it('embeds youtube and drive links', () => {
