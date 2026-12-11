@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { COUPLES_NEEDED, NETWORK_CAP, Results, RoutineConfig, WEIGHTS, allPairs, pairId, pairName, videoPairs } from '@/lib/routineVote/shared';
+import { COUPLES_NEEDED, NETWORK_CAP, Results, RoutineConfig, WEIGHTS, allPairs, pairId, pairName } from '@/lib/routineVote/shared';
 
 const input = 'w-full rounded-lg border border-text-dark/20 bg-white px-3 py-2';
 const card = 'rounded-2xl bg-white p-5 shadow-sm';
@@ -211,41 +211,7 @@ export default function AdminClient({ initialAuthed }: { initialAuthed: boolean 
               ))}
             </div>
 
-            <h3 className="mt-6 font-semibold">Votes per couple</h3>
-            <div className="mt-2 overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-text-dark/60">
-                    <th className="p-2 font-medium">Couple</th>
-                    <th className="p-2 font-medium">Video</th>
-                    <th className="p-2 text-right font-medium">Best in video</th>
-                    <th className="p-2 text-right font-medium">Favourite</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...results!.couples]
-                    .sort((a, b) => b.videoPicks - a.videoPicks || b.best - a.best)
-                    .map((c) => {
-                      const k = cfg.videos.findIndex((v) => videoPairs(v).includes(c.id));
-                      return (
-                        <tr key={c.id} className="border-t border-text-dark/10">
-                          <td className="p-2 font-medium">{pairName(cfg, c.id)}</td>
-                          <td className="p-2 text-text-dark/60">{k >= 0 ? k + 1 : '–'}</td>
-                          <td className="p-2 text-right">
-                            {c.videoPicks}
-                            <span className="ml-1 text-xs text-text-dark/50">
-                              ({Math.round((c.videoPicks / results!.voters) * 100)}%)
-                            </span>
-                          </td>
-                          <td className="p-2 text-right">{c.best}</td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
-
-            <h3 className="mt-6 font-semibold">Couples grid</h3>
+            <h3 className="mt-6 font-semibold">Couples</h3>
             <p className="text-xs text-text-dark/60">Picks from each video · favourite votes · couple points</p>
             <div className="mt-2 overflow-x-auto">
               <table className="w-full text-center text-sm">
