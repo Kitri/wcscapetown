@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   VOTER_COOKIE,
   appendVote,
+  countryCode,
   loadConfig,
   loadVotes,
   networkHash,
@@ -62,7 +63,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
   try {
-    const [cfg, me, network] = await Promise.all([loadConfig(), voterId(), networkHash()]);
+    const [cfg, me, network, country] = await Promise.all([loadConfig(), voterId(), networkHash(), countryCode()]);
     if (!cfg.open) {
       return NextResponse.json({ error: "Voting is closed." }, { status: 403 });
     }
@@ -84,7 +85,7 @@ export async function POST(request: Request) {
     }
     await appendVote(
       cfg,
-      { voter: me.id, device, network, ballot },
+      { voter: me.id, device, network, country, ballot },
       ballotSummary(cfg, ballot),
     );
     return withVoterCookie(NextResponse.json({ ok: true, myVote: ballot }), me.id, me.isNew);

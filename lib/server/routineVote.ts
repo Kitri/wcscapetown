@@ -9,7 +9,7 @@ import { Ballot, RoutineConfig, defaultConfig, sanitizeBallot } from "@/lib/rout
 const SHEET_ID = process.env.SHEET_ID_ROUTINE_VOTE ?? "1TOSIS78sjgzKv8rbneQk-W6XANE57PbNAUK_9IJU21o";
 const CONFIG_TAB = "Routine Vote Config";
 const VOTES_TAB = "Routine Vote";
-const VOTE_HEADERS = ["Timestamp", "Round", "Voter", "Device", "Network", "Ballot (JSON)", "Ballot (names)"];
+const VOTE_HEADERS = ["Timestamp", "Round", "Voter", "Device", "Network", "Ballot (JSON)", "Ballot (names)", "Country"];
 
 export const VOTER_COOKIE = "rv_voter";
 const ADMIN_COOKIE = "rv_admin";
@@ -19,6 +19,8 @@ async function ensureTabs() {
   if (tabsReady) return;
   await ensureSheetTab(SHEET_ID, CONFIG_TAB, ["Config (JSON) — edit from /routine-vote/admin"]);
   await ensureSheetTab(SHEET_ID, VOTES_TAB, VOTE_HEADERS);
+  // Tabs made before the Country column existed: add its header.
+  await updateSheetValues(SHEET_ID, `'${VOTES_TAB}'!H1`, [["Country"]]);
   tabsReady = true;
 }
 
@@ -39,12 +41,12 @@ export async function saveConfig(cfg: RoutineConfig): Promise<void> {
   await updateSheetValues(SHEET_ID, `'${CONFIG_TAB}'!A2`, [[JSON.stringify(cfg)]]);
 }
 
-export type StoredVote = { voter: string; device: string; network: string; ballot: Ballot; at: string };
+export type StoredVote = { voter: string; device: string; network: string; country: string; ballot: Ballot; at: string };
 
 /** Latest vote per voter in the given round. */
 export async function loadVotes(cfg: RoutineConfig): Promise<StoredVote[]> {
   await ensureTabs();
-  const rows = await getSheetValues(SHEET_ID, `'${VOTES_TAB}'!A:F`);
+  const rows = await getSheetValues(SHEET_ID, `'${VOTES_TAB}'!A:H`);
   const latest = new Map<string, StoredVote>();
   rows.slice(1).forEach((r) => {
     if (Number(r[1]) !== cfg.round) return;
@@ -56,7 +58,7 @@ export async function loadVotes(cfg: RoutineConfig): Promise<StoredVote[]> {
     }
     const ballot = sanitizeBallot(cfg, parsed);
     if (!ballot) return;
-    const v = { at: r[0] ?? "", voter: r[2] ?? "", device: r[3] ?? "", network: r[4] ?? "", ballot };
+    const v = { at: r[0] ?? "", voter: r[2] ?? "", device: r[3] ?? "", network: r[4] ?? "", country: r[7] ?? "", ballot };
     // Same browser cookie OR same device id = same person; keep only their latest.
     for (const [k, old] of latest) {
       if ((v.voter && old.voter === v.voter) || (v.device && old.device === v.device)) latest.delete(k);
@@ -68,8 +70,8 @@ export async function loadVotes(cfg: RoutineConfig): Promise<StoredVote[]> {
 
 export async function appendVote(cfg: RoutineConfig, v: Omit<StoredVote, "at">, names: string): Promise<void> {
   await ensureTabs();
-  await appendToSheet(SHEET_ID, `'${VOTES_TAB}'!A:G`, [
-    [new Date().toISOString(), cfg.round, v.voter, v.device, v.network, JSON.stringify(v.ballot), names],
+  await appendToSheet(SHEET_ID, `'${VOTES_TAB}'!A:H`, [
+    [new Date().toISOString(), cfg.round, v.voter, v.device, v.network, JSON.stringify(v.ballot), names, v.country],
   ]);
 }
 
@@ -79,6 +81,13 @@ export async function voterId(): Promise<{ id: string; isNew: boolean }> {
   const existing = jar.get(VOTER_COOKIE)?.value;
   if (existing && /^[\w-]{8,64}$/.test(existing)) return { id: existing, isNew: false };
   return { id: randomUUID(), isNew: true };
+}
+
+/** Two-letter country code from Vercel's IP lookup (empty when running locally). */
+export async function countryCode(): Promise<string> {
+  const h = await headers();
+  const c = (h.get("x-vercel-ip-country") ?? "").trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(c) ? c : "";
 }
 
 /** Short one-way hash of the network address — only used to spot obvious ballot stuffing. */

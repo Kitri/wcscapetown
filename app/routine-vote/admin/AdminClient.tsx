@@ -6,12 +6,22 @@ import { COUPLES_NEEDED, NETWORK_CAP, Results, RoutineConfig, WEIGHTS, allPairs,
 const input = 'w-full rounded-lg border border-text-dark/20 bg-white px-3 py-2';
 const card = 'rounded-2xl bg-white p-5 shadow-sm';
 
+function countryName(code: string): string {
+  if (code === '??') return 'Unknown';
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 export default function AdminClient({ initialAuthed }: { initialAuthed: boolean }) {
   const [authed, setAuthed] = useState(initialAuthed);
   const [passcode, setPasscode] = useState('');
   const [cfg, setCfg] = useState<RoutineConfig | null>(null);
   const [results, setResults] = useState<Results | null>(null);
   const [busiest, setBusiest] = useState(0);
+  const [countries, setCountries] = useState<Record<string, number>>({});
   const [dirty, setDirty] = useState(false);
   const [msg, setMsg] = useState('');
   const [saving, setSaving] = useState(false);
@@ -24,6 +34,7 @@ export default function AdminClient({ initialAuthed }: { initialAuthed: boolean 
     if (!keepEdits) setCfg(data.config);
     setResults(data.results);
     setBusiest(data.busiestNetwork);
+    setCountries(data.countries ?? {});
   }, []);
 
   // Load once, then refresh results every 15s without clobbering unsaved edits.
@@ -243,6 +254,15 @@ export default function AdminClient({ initialAuthed }: { initialAuthed: boolean 
               </table>
             </div>
           </>
+        )}
+        {hasVotes && (
+          <p className="mt-4 text-sm">
+            <span className="font-semibold">Voting from: </span>
+            {Object.entries(countries)
+              .sort((a, b) => b[1] - a[1])
+              .map(([code, n]) => `${countryName(code)} ${n}`)
+              .join(' · ')}
+          </p>
         )}
         {busiest > 1 && (
           <p className="mt-4 text-xs text-text-dark/60">

@@ -45,9 +45,15 @@ export async function GET() {
     const results = computeResults(cfg, votes.map((v) => v.ballot));
     const networks = new Map<string, number>();
     votes.forEach((v) => v.network && networks.set(v.network, (networks.get(v.network) ?? 0) + 1));
+    const countries: Record<string, number> = {};
+    votes.forEach((v) => {
+      const c = v.country || "??";
+      countries[c] = (countries[c] ?? 0) + 1;
+    });
     return NextResponse.json({
       config: cfg,
       results,
+      countries,
       busiestNetwork: Math.max(0, ...networks.values()),
     });
   } catch (error) {
