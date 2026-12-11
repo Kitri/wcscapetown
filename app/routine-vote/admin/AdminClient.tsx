@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { COUPLES_NEEDED, NETWORK_CAP, Results, RoutineConfig, WEIGHTS, allPairs, pairId, pairName, suggestFormation } from '@/lib/routineVote/shared';
+import { COUPLES_NEEDED, NETWORK_CAP, Results, RoutineConfig, WEIGHTS, allPairs, pairId, pairName, suggestFormation, videoPairs } from '@/lib/routineVote/shared';
 
 const input = 'w-full rounded-lg border border-text-dark/20 bg-white px-3 py-2';
 const card = 'rounded-2xl bg-white p-5 shadow-sm';
@@ -13,6 +13,65 @@ function countryName(code: string): string {
   } catch {
     return code;
   }
+}
+
+/** Categorical slots 1–4 (validated: CVD-safe; the legend carries the figures). */
+const PIE_COLOURS = ['#257de0', '#f47230', '#00b894', '#f2a600'];
+
+function VideoPie({ title, slices }: { title: string; slices: Array<{ label: string; value: number }> }) {
+  const total = slices.reduce((sum, x) => sum + x.value, 0);
+  const R = 64;
+  const C = 70;
+  const sweeps = slices.map((x) => (total ? (x.value / total) * Math.PI * 2 : 0));
+  const arcs = slices.map((x, i) => ({
+    ...x,
+    i,
+    start: -Math.PI / 2 + sweeps.slice(0, i).reduce((sum, v) => sum + v, 0),
+    sweep: sweeps[i],
+  }));
+  const point = (a: number) => `${C + R * Math.cos(a)} ${C + R * Math.sin(a)}`;
+  return (
+    <div className="min-w-0 rounded-xl bg-cloud-dancer p-4">
+      <h4 className="font-semibold">{title}</h4>
+      <div className="mt-3 flex items-center gap-3 sm:gap-4">
+        <svg viewBox="0 0 140 140" className="h-24 w-24 shrink-0 sm:h-32 sm:w-32" role="img" aria-label={`${title} votes per couple`}>
+          {total === 0 && <circle cx={C} cy={C} r={R} fill="#e5e3de" />}
+          {arcs.map((a) =>
+            a.sweep <= 0 ? null : a.sweep >= Math.PI * 2 - 1e-6 ? (
+              <circle key={a.i} cx={C} cy={C} r={R} fill={PIE_COLOURS[a.i]}>
+                <title>{`${a.label}: ${a.value} (100%)`}</title>
+              </circle>
+            ) : (
+              <path
+                key={a.i}
+                d={`M ${C} ${C} L ${point(a.start)} A ${R} ${R} 0 ${a.sweep > Math.PI ? 1 : 0} 1 ${point(a.start + a.sweep)} Z`}
+                fill={PIE_COLOURS[a.i]}
+                stroke="#f0eee9"
+                strokeWidth={2}
+                strokeLinejoin="round"
+              >
+                <title>{`${a.label}: ${a.value} (${Math.round((a.value / total) * 100)}%)`}</title>
+              </path>
+            ),
+          )}
+        </svg>
+        <ul className="min-w-0 flex-1 space-y-1.5 text-sm">
+          {slices.map((x, i) => (
+            <li key={x.label} className="flex items-center gap-2">
+              <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: PIE_COLOURS[i] }} />
+              <span className="min-w-0 flex-1 leading-tight">{x.label}</span>
+              <span className="shrink-0 tabular-nums text-text-dark/70">
+                {x.value}
+                <span className="ml-1 text-xs text-text-dark/50">
+                  {total ? `${Math.round((x.value / total) * 100)}%` : ''}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
 }
 
 export default function AdminClient({ initialAuthed }: { initialAuthed: boolean }) {
@@ -227,6 +286,20 @@ export default function AdminClient({ initialAuthed }: { initialAuthed: boolean 
                 </div>
               </>
             )}
+
+            <h3 className="mt-6 font-semibold">Best in each video</h3>
+            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+              {cfg.videos.map((v, k) => (
+                <VideoPie
+                  key={k}
+                  title={`Video ${k + 1}`}
+                  slices={videoPairs(v).map((id) => ({
+                    label: pairName(cfg, id),
+                    value: couple.get(id)?.videoPicks ?? 0,
+                  }))}
+                />
+              ))}
+            </div>
 
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
               {(
