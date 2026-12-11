@@ -2,18 +2,18 @@ import type { Metadata } from 'next';
 import VoteClient from './VoteClient';
 
 export const metadata: Metadata = {
-  title: 'Routine vote | WCS Cape Town',
-  description: 'Help us pick the 3 couples for the salsa festival routine.',
+  title: 'WCS routine performance vote | WCS Cape Town',
+  description: 'West Coast Swing Cape Town is performing at the salsa festival on Sat 19 Dec. Help pick our performing couples.',
   robots: { index: false, follow: false },
   openGraph: {
-    title: 'Help us pick our 3 salsa festival couples 💃🕺',
-    description: 'Watch the 4 audition videos and pick the couples who would light up the stage.',
+    title: 'Help pick our WCS performing couples 💃🕺',
+    description: 'WCS Cape Town is performing at the salsa festival on Sat 19 Dec! Watch the audition videos and vote. It takes 5 minutes; voting closes 2pm Sat 12 Dec.',
     images: [
       {
         url: 'https://www.wcscapetown.co.za/images/routine/routine-vote-og.jpg',
         width: 1200,
         height: 630,
-        alt: 'WCS Cape Town dancers: help pick our 3 couples for the salsa festival',
+        alt: 'WCS Cape Town dancers: help pick our performing couples for the salsa festival',
       },
     ],
   },
