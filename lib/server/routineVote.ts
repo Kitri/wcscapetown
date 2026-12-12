@@ -19,8 +19,9 @@ async function ensureTabs() {
   if (tabsReady) return;
   await ensureSheetTab(SHEET_ID, CONFIG_TAB, ["Config (JSON) — edit from /routine-vote/admin"]);
   await ensureSheetTab(SHEET_ID, VOTES_TAB, VOTE_HEADERS);
-  // Tabs made before the Country column existed: add its header.
-  await updateSheetValues(SHEET_ID, `'${VOTES_TAB}'!H1`, [["Country"]]);
+  // Headers for columns added after the tab was made. Note is free text; Weight multiplies that vote
+  // (blank = 1, e.g. 2 for the head judge).
+  await updateSheetValues(SHEET_ID, `'${VOTES_TAB}'!H1:J1`, [["Country", "Note", "Weight"]]);
   tabsReady = true;
 }
 
@@ -41,12 +42,26 @@ export async function saveConfig(cfg: RoutineConfig): Promise<void> {
   await updateSheetValues(SHEET_ID, `'${CONFIG_TAB}'!A2`, [[JSON.stringify(cfg)]]);
 }
 
-export type StoredVote = { voter: string; device: string; network: string; country: string; ballot: Ballot; at: string };
+export type StoredVote = {
+  voter: string;
+  device: string;
+  network: string;
+  country: string;
+  /** from the sheet's Weight column; 1 unless set */
+  weight: number;
+  ballot: Ballot;
+  at: string;
+};
+
+function parseWeight(cell: string | undefined): number {
+  const w = Number(String(cell ?? "").replace(",", ".").trim());
+  return Number.isFinite(w) && w > 0 && w <= 10 ? w : 1;
+}
 
 /** Latest vote per voter in the given round. */
 export async function loadVotes(cfg: RoutineConfig): Promise<StoredVote[]> {
   await ensureTabs();
-  const rows = await getSheetValues(SHEET_ID, `'${VOTES_TAB}'!A:H`);
+  const rows = await getSheetValues(SHEET_ID, `'${VOTES_TAB}'!A:J`);
   const latest = new Map<string, StoredVote>();
   rows.slice(1).forEach((r) => {
     if (Number(r[1]) !== cfg.round) return;
@@ -58,7 +73,15 @@ export async function loadVotes(cfg: RoutineConfig): Promise<StoredVote[]> {
     }
     const ballot = sanitizeBallot(cfg, parsed);
     if (!ballot) return;
-    const v = { at: r[0] ?? "", voter: r[2] ?? "", device: r[3] ?? "", network: r[4] ?? "", country: r[7] ?? "", ballot };
+    const v = {
+      at: r[0] ?? "",
+      voter: r[2] ?? "",
+      device: r[3] ?? "",
+      network: r[4] ?? "",
+      country: r[7] ?? "",
+      weight: parseWeight(r[9]),
+      ballot,
+    };
     // Same browser cookie OR same device id = same person; keep only their latest.
     for (const [k, old] of latest) {
       if ((v.voter && old.voter === v.voter) || (v.device && old.device === v.device)) latest.delete(k);
@@ -68,7 +91,7 @@ export async function loadVotes(cfg: RoutineConfig): Promise<StoredVote[]> {
   return [...latest.values()];
 }
 
-export async function appendVote(cfg: RoutineConfig, v: Omit<StoredVote, "at">, names: string): Promise<void> {
+export async function appendVote(cfg: RoutineConfig, v: Omit<StoredVote, "at" | "weight">, names: string): Promise<void> {
   await ensureTabs();
   await appendToSheet(SHEET_ID, `'${VOTES_TAB}'!A:H`, [
     [new Date().toISOString(), cfg.round, v.voter, v.device, v.network, JSON.stringify(v.ballot), names, v.country],

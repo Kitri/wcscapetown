@@ -81,6 +81,7 @@ export default function AdminClient({ initialAuthed }: { initialAuthed: boolean 
   const [results, setResults] = useState<Results | null>(null);
   const [busiest, setBusiest] = useState(0);
   const [countries, setCountries] = useState<Record<string, number>>({});
+  const [weighted, setWeighted] = useState<number[]>([]);
   const [dirty, setDirty] = useState(false);
   const [msg, setMsg] = useState('');
   const [saving, setSaving] = useState(false);
@@ -94,6 +95,7 @@ export default function AdminClient({ initialAuthed }: { initialAuthed: boolean 
     setResults(data.results);
     setBusiest(data.busiestNetwork);
     setCountries(data.countries ?? {});
+    setWeighted(data.weighted ?? []);
   }, []);
 
   // Load once, then refresh results every 15s without clobbering unsaved edits.
@@ -222,7 +224,8 @@ export default function AdminClient({ initialAuthed }: { initialAuthed: boolean 
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-spartan text-2xl font-bold">Results</h2>
           <span className="text-sm text-text-dark/60">
-            {results?.voters ?? 0} voter{results?.voters === 1 ? '' : 's'} · refreshes every 15s
+            {results?.voters ?? 0} voter{results?.voters === 1 ? '' : 's'}
+            {weighted.length > 0 && ` · ${weighted.map((w) => `1 vote ×${w}`).join(', ')}`} · refreshes every 15s
           </span>
         </div>
         <p className="mt-1 text-sm text-text-dark/60">

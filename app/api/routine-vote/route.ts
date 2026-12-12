@@ -39,7 +39,11 @@ export async function GET(request: Request) {
     const mine = votes.find((v) => v.voter === me.id || (device && v.device === device));
     let lineup: string[] | null = null;
     if (cfg.showResults) {
-      const best = computeResults(cfg, votes.map((v) => v.ballot)).lineups[0];
+      const best = computeResults(
+        cfg,
+        votes.map((v) => v.ballot),
+        votes.map((v) => v.weight),
+      ).lineups[0];
       lineup = best ? best.pairs.map((id) => pairName(cfg, id)) : null;
     }
     const { round: _round, ...publicCfg } = cfg;

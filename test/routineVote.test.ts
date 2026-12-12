@@ -58,6 +58,19 @@ describe('routine vote', () => {
     expect(best.scores[0]).toBeGreaterThanOrEqual(best.scores[1]);
   });
 
+  it('weights a vote', () => {
+    const a = ballot({ best: 'L0-F0', leadRank: [0, 1, 2, 3] });
+    const b = ballot({ best: 'L0-F1', leadRank: [1, 0, 2, 3] });
+    const plain = computeResults(cfg, [a, b]);
+    const judged = computeResults(cfg, [a, b], [1, 2]);
+    expect(judged.voters).toBe(2);
+    expect(judged.totalWeight).toBe(3);
+    expect(plain.couples.find((c) => c.id === 'L0-F1')!.best).toBe(1);
+    expect(judged.couples.find((c) => c.id === 'L0-F1')!.best).toBe(2);
+    expect(judged.leads[0].index).toBe(1); // the weighted ballot's #1 lead now leads
+    expect(judged.leads[0].avgRank).toBeCloseTo((2 * 1 + 1 * 2) / 3);
+  });
+
   it('suggests a formation from the gaps', () => {
     expect(suggestFormation([30, 20, 18])).toMatchObject({ kind: 'one-front', gaps: [10, 2], close: false });
     expect(suggestFormation([30, 28, 15])).toMatchObject({ kind: 'two-front', gaps: [2, 13], close: false });

@@ -140,13 +140,16 @@ export type DancerTally = {
 export type Lineup = { pairs: string[]; points: number; scores: number[] };
 export type Results = {
   voters: number;
+  /** sum of all vote weights (= voters when nobody is weighted) */
+  totalWeight: number;
   couples: CoupleTally[];
   leads: DancerTally[];
   follows: DancerTally[];
   lineups: Lineup[];
 };
 
-export function computeResults(cfg: RoutineConfig, ballots: Ballot[]): Results {
+/** weights[i] multiplies ballots[i] (default 1), e.g. 2 for the head judge. */
+export function computeResults(cfg: RoutineConfig, ballots: Ballot[], weights: number[] = []): Results {
   const couples = new Map<string, CoupleTally>();
   for (const id of allPairs(cfg)) couples.set(id, { id, videoPicks: 0, best: 0, points: 0 });
 
@@ -161,42 +164,45 @@ export function computeResults(cfg: RoutineConfig, ballots: Ballot[]): Results {
   const leads = dancers(cfg.leads.length);
   const follows = dancers(cfg.follows.length);
 
-  for (const b of ballots) {
+  let totalWeight = 0;
+  ballots.forEach((b, i) => {
+    const w = weights[i] ?? 1;
+    totalWeight += w;
     b.videoPicks.forEach((id) => {
       const c = couples.get(id);
       if (c) {
-        c.videoPicks += 1;
-        c.points += WEIGHTS.VIDEO_PICK;
+        c.videoPicks += w;
+        c.points += WEIGHTS.VIDEO_PICK * w;
       }
       const p = parsePairId(id);
       if (p) {
-        if (leads[p.lead]) leads[p.lead].videoPicks += 1;
-        if (follows[p.follow]) follows[p.follow].videoPicks += 1;
+        if (leads[p.lead]) leads[p.lead].videoPicks += w;
+        if (follows[p.follow]) follows[p.follow].videoPicks += w;
       }
     });
     const best = couples.get(b.best);
     if (best) {
-      best.best += 1;
-      best.points += WEIGHTS.OVERALL_BEST;
+      best.best += w;
+      best.points += WEIGHTS.OVERALL_BEST * w;
     }
     b.leadRank.forEach((li, r) => {
-      leads[li].points += WEIGHTS.RANK[r] ?? 0;
-      leads[li].rankSum += r + 1;
-      leads[li].rankCounts[r] += 1;
+      leads[li].points += (WEIGHTS.RANK[r] ?? 0) * w;
+      leads[li].rankSum += (r + 1) * w;
+      leads[li].rankCounts[r] += w;
     });
     b.followRank.forEach((fi, r) => {
-      follows[fi].points += WEIGHTS.RANK[r] ?? 0;
-      follows[fi].rankSum += r + 1;
-      follows[fi].rankCounts[r] += 1;
+      follows[fi].points += (WEIGHTS.RANK[r] ?? 0) * w;
+      follows[fi].rankSum += (r + 1) * w;
+      follows[fi].rankCounts[r] += w;
     });
-  }
+  });
 
   const finish = (list: typeof leads): DancerTally[] =>
     list
       .map((d) => ({
         index: d.index,
         points: d.points,
-        avgRank: ballots.length ? d.rankSum / ballots.length : 0,
+        avgRank: totalWeight ? d.rankSum / totalWeight : 0,
         rankCounts: d.rankCounts,
         videoPicks: d.videoPicks,
       }))
@@ -233,6 +239,7 @@ export function computeResults(cfg: RoutineConfig, ballots: Ballot[]): Results {
 
   return {
     voters: ballots.length,
+    totalWeight,
     couples: [...couples.values()].sort((a, b) => b.points - a.points),
     leads: finish(leads),
     follows: finish(follows),
