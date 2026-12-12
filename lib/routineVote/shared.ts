@@ -23,6 +23,12 @@ export const WEIGHTS = {
 export const DEFAULT_NOTE =
   "Next Saturday we're bringing West Coast Swing to the salsa festival, with space on stage for 3 couples. Imagine you're in that crowd seeing WCS for the first time: which couples would make you sit up and want to try it?\n\nWe have a week of polishing ahead, so picture each couple at their best on the night 💛";
 
+export const DEFAULT_RESULTS_THANKS =
+  "A huge thank you to every dancer who put in the time and effort to learn this choreography. You've all done an amazing job 💛";
+
+export const DEFAULT_RESULTS_NOTE =
+  "Join us at the social on Friday 18 December, where these couples and everyone else who learnt the routine will perform it. We can't wait to see you there!\n\nAnd come support us at the salsa festival on Saturday 19 December. DM Mercia for details.";
+
 export type RoutineVideo = {
   url: string;
   /** Still image with the couples' names written on it (also used as the video's cover). */
@@ -35,6 +41,10 @@ export type RoutineConfig = {
   title: string;
   /** Shown before voting starts. */
   note: string;
+  /** Shown above the performing couples once results are public. */
+  resultsThanks: string;
+  /** Shown below the performing couples once results are public. */
+  resultsNote: string;
   leads: string[];
   follows: string[];
   videos: RoutineVideo[];
@@ -60,6 +70,8 @@ export function defaultConfig(): RoutineConfig {
   return {
     title: 'WCS routine performance',
     note: DEFAULT_NOTE,
+    resultsThanks: DEFAULT_RESULTS_THANKS,
+    resultsNote: DEFAULT_RESULTS_NOTE,
     // Audition videos from 10 Dec 2026 (files in public/images/routine).
     leads: ['Michael', 'Tim', 'Justin', 'Liam'],
     follows: ['Penelope', 'Jess', 'Mercia', 'Danica'],

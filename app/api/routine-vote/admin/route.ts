@@ -86,6 +86,8 @@ function cleanConfig(input: unknown, current: RoutineConfig): RoutineConfig | nu
   return {
     title: String(c.title ?? current.title).trim().slice(0, 80) || current.title,
     note: String(c.note ?? current.note).trim().slice(0, 600),
+    resultsThanks: String(c.resultsThanks ?? current.resultsThanks).trim().slice(0, 600),
+    resultsNote: String(c.resultsNote ?? current.resultsNote).trim().slice(0, 800),
     leads,
     follows,
     videos,

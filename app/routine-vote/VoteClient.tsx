@@ -179,7 +179,9 @@ export default function VoteClient() {
   const title = (
     <>
       <h1 className="font-spartan text-3xl font-bold leading-tight md:text-4xl">{cfg.title}</h1>
-      <p className="mt-1 text-lg text-text-dark/70">Help us pick the 3 couples for the salsa festival</p>
+      <p className="mt-1 text-lg text-text-dark/70">
+        {lineup ? 'Thank you for voting!' : 'Help us pick the 3 couples for the salsa festival'}
+      </p>
     </>
   );
 
@@ -189,18 +191,25 @@ export default function VoteClient() {
       <>
         {title}
         {lineup && (
-          <div className="mt-6 rounded-2xl bg-yellow-accent/30 p-5">
-            <h2 className="font-spartan text-xl font-bold">The couples are…</h2>
-            <ul className="mt-2 space-y-1 text-lg">
+          <div className="mt-6 rounded-2xl bg-yellow-accent/30 p-5 text-[16px] leading-relaxed">
+            <h2 className="font-spartan text-2xl font-bold">Our performing couples 🎉</h2>
+            {cfg.resultsThanks && <p className="mt-3 whitespace-pre-line">{cfg.resultsThanks}</p>}
+            <p className="mt-4 font-semibold">
+              {`Here are the ${lineup.length} couples performing at the salsa festival:`}
+            </p>
+            <ul className="mt-2 space-y-2">
               {lineup.map((n) => (
-                <li key={n}>🎉 {n}</li>
+                <li key={n} className="rounded-xl bg-white/70 px-4 py-3 text-lg font-semibold">
+                  🎉 {n}
+                </li>
               ))}
             </ul>
+            {cfg.resultsNote && <p className="mt-4 whitespace-pre-line">{cfg.resultsNote}</p>}
           </div>
         )}
         {myVote ? (
           <div className="mt-6 rounded-2xl bg-white p-5 shadow-sm">
-            <h2 className="font-spartan text-xl font-bold">Thanks for voting! 💛</h2>
+            <h2 className="font-spartan text-xl font-bold">{lineup ? 'Your vote' : 'Thanks for voting! 💛'}</h2>
             <dl className="mt-3 space-y-3 text-[15px]">
               <div>
                 <dt className="font-semibold">Your pick from each video</dt>

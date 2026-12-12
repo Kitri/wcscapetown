@@ -414,6 +414,24 @@ export default function AdminClient({ initialAuthed }: { initialAuthed: boolean 
             onChange={(e) => update((c) => ({ ...c, note: e.target.value }))}
           />
         </label>
+        <label className="block">
+          <span className="text-sm font-semibold">Results: thank-you message (above the couples)</span>
+          <textarea
+            rows={3}
+            className={input}
+            value={cfg.resultsThanks}
+            onChange={(e) => update((c) => ({ ...c, resultsThanks: e.target.value }))}
+          />
+        </label>
+        <label className="block">
+          <span className="text-sm font-semibold">Results: message below the couples</span>
+          <textarea
+            rows={4}
+            className={input}
+            value={cfg.resultsNote}
+            onChange={(e) => update((c) => ({ ...c, resultsNote: e.target.value }))}
+          />
+        </label>
         <p className="rounded-lg bg-yellow-accent/30 px-3 py-2 text-sm">
           Set who danced with whom before you open voting. Changing it afterwards makes votes for couples that no longer
           exist stop counting.
