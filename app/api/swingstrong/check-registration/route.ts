@@ -30,13 +30,14 @@ export async function POST(request: Request) {
   }
 
   const sheetId = process.env.SHEET_ID_SWINGSTRONG;
-  if (!sheetId) {
+  const tab = process.env.SWINGSTRONG_SHEET_TAB;
+  if (!sheetId || !tab) {
     return NextResponse.json({ error: 'Registration system not configured.' }, { status: 500 });
   }
 
   try {
     // Read all rows (skip header row 1)
-    const rows = await getSheetValues(sheetId, "'jeff workshop'!A:I");
+    const rows = await getSheetValues(sheetId, `'${tab}'!A:I`);
     const dataRows = rows.slice(1); // skip header
 
     let match: string[] | undefined;

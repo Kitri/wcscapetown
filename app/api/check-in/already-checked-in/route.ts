@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { getSheetValues } from "@/lib/googleSheets";
 import { formatZaDateISO, parseZaDateISO } from "@/lib/zaDate";
-import { CHECKIN_EVENT_NAME, CHECKIN_SPREADSHEET_ID } from "@/lib/server/checkinConfig";
+import { CHECKIN_EVENT_NAME, getClassRegSheetId } from "@/lib/server/checkinConfig";
 import { isCheckinAuthed } from "@/lib/server/checkinAuth";
-import { ATT_COL, ATTENDANCE_RANGE } from "@/lib/server/attendanceColumns";
+import { ATT_COL, attendanceRange } from "@/lib/server/attendanceColumns";
 import { countSessionCredit } from "@/lib/server/monthlyRollover";
 
 function parseMemberId(raw: string): number {
@@ -39,7 +39,7 @@ export async function GET(request: Request) {
 
     const today = dateISOParam || formatZaDateISO(date ?? undefined);
 
-    const rows = await getSheetValues(CHECKIN_SPREADSHEET_ID, ATTENDANCE_RANGE);
+    const rows = await getSheetValues(getClassRegSheetId(), attendanceRange());
 
     let alreadyCheckedIn = false;
     // Only one welcoming committee member per event: once someone has checked in

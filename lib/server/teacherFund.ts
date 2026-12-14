@@ -1,7 +1,5 @@
 import { getSheetValues } from "@/lib/googleSheets";
-import { requireEnv } from "@/lib/server/env";
-
-const getRosterSpreadsheetId = () => requireEnv("SHEET_ID_TEACHING_ROSTER");
+import { getRosterSpreadsheetId } from "@/lib/server/checkinConfig";
 import { range, tabs } from "@/lib/server/sheetTabs";
 
 // Teaching Roster spreadsheet (SHEET_ID_TEACHING_ROSTER); tab names from TEACHERS_TAB

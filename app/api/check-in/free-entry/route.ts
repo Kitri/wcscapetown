@@ -1,3 +1,4 @@
+import { tabs, range } from "@/lib/server/sheetTabs";
 import { NextResponse } from "next/server";
 import { getSheetValues } from "@/lib/googleSheets";
 import {
@@ -7,12 +8,12 @@ import {
   isZaMonday,
   parseZaDateISO,
 } from "@/lib/zaDate";
-import { CHECKIN_SPREADSHEET_ID } from "@/lib/server/checkinConfig";
+import { getClassRegSheetId } from "@/lib/server/checkinConfig";
 import { getTeacherRoleForDate, getTeachingDatesInMonth } from "@/lib/server/teacherRoster";
 import { includedSessionsRemaining } from "@/lib/server/monthlyRollover";
 import { SESSION_ROLES, SessionRole, sessionReason } from "@/lib/sessionCredit";
 import { isCheckinAuthed } from "@/lib/server/checkinAuth";
-import { ATT_COL, ATTENDANCE_RANGE } from "@/lib/server/attendanceColumns";
+import { ATT_COL, attendanceRange } from "@/lib/server/attendanceColumns";
 
 type FreeEntryMatch = {
   member_id: number;
@@ -292,7 +293,7 @@ function isDoorVolunteerEntry(entryType: string, reason: string): boolean {
 }
 
 async function getTuesdayComboForMember(memberId: number, thursdayDate: Date): Promise<FreeEntryMatch | null> {
-  const attendanceRows = await getSheetValues(CHECKIN_SPREADSHEET_ID, ATTENDANCE_RANGE);
+  const attendanceRows = await getSheetValues(getClassRegSheetId(), attendanceRange());
   const tuesdayISO = tuesdayDateForSameWeekIso(thursdayDate);
 
   for (const row of attendanceRows) {
@@ -359,8 +360,8 @@ export async function GET(request: Request) {
     // Columns: A member_id, B name (lookup), C entry_type, D applicable_date,
     //          E details, F reason
     const rows = await getSheetValues(
-      CHECKIN_SPREADSHEET_ID,
-      "'Free Entry'!A:F"
+      getClassRegSheetId(),
+      range(tabs.classRegFreeEntry(), "A:F")
     );
 
     let best: (FreeEntryMatch & { priority: number }) | null = null;
@@ -375,8 +376,8 @@ export async function GET(request: Request) {
     const loadAttendanceRows = async (): Promise<string[][]> => {
       if (!attendanceRowsCache) {
         attendanceRowsCache = await getSheetValues(
-          CHECKIN_SPREADSHEET_ID,
-          ATTENDANCE_RANGE
+          getClassRegSheetId(),
+          attendanceRange()
         );
       }
       return attendanceRowsCache;

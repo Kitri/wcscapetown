@@ -7,9 +7,10 @@ import {
   updateSheetValues,
 } from "@/lib/googleSheets";
 import { getKristenIntensiveSheetId } from "./kristenIntensiveConfig";
+import { range, tabs } from "./sheetTabs";
 import {
-  PRO_PRIVATES_KRISTEN_PASSCODE,
-  PRO_PRIVATES_PASSCODE,
+  getProPrivatesKristenPasscode,
+  getProPrivatesPasscode,
 } from "./proPrivatesConfig";
 import {
   ActorRole,
@@ -48,12 +49,13 @@ import {
 //
 // Location on a booking row overrides the day's venue for that person.
 
-export const KRISTEN_PRIVATES_TAB = process.env.KRISTEN_PRIVATES_SHEET_TAB ?? "Kristen Privates";
-// Read per request so a missing env var fails clearly at request time, not at build.
+// Kristen Privates is a tab in the Kristen Workshop spreadsheet (SHEET_ID_KRISTEN_INTENSIVE),
+// named by KRISTEN_PRIVATES_SHEET_TAB.
+const privatesTab = () => tabs.kristenPrivates();
 function getSheetId(): string {
-  return process.env.SHEET_ID_KRISTEN_PRIVATES?.trim() || getKristenIntensiveSheetId();
+  return getKristenIntensiveSheetId();
 }
-const RANGE = `'${KRISTEN_PRIVATES_TAB}'!A:N`;
+const privatesRange = (cells = "A:N") => range(privatesTab(), cells);
 const HEADERS = [
   "Created At",
   "Code",
@@ -100,7 +102,7 @@ function nowStamp(): string {
 let tabReady = false;
 async function ensureTab() {
   if (tabReady) return;
-  await ensureSheetTab(getSheetId(), KRISTEN_PRIVATES_TAB, HEADERS);
+  await ensureSheetTab(getSheetId(), privatesTab(), HEADERS);
   tabReady = true;
 }
 
@@ -111,7 +113,7 @@ function lessonMinutes(start: string, end: string): number {
 
 export async function loadEntries(): Promise<Entry[]> {
   await ensureTab();
-  const rows = await getSheetValues(getSheetId(), RANGE);
+  const rows = await getSheetValues(getSheetId(), privatesRange());
   const out: Entry[] = [];
   rows.forEach((r, i) => {
     if (i === 0) return; // header
@@ -278,7 +280,7 @@ export async function appendRows(rows: NewRow[]) {
   const t = nowStamp();
   await appendToSheet(
     getSheetId(),
-    RANGE,
+    privatesRange(),
     rows.map((r) => [
       t,
       r.code,
@@ -299,31 +301,31 @@ export async function appendRows(rows: NewRow[]) {
 }
 
 export async function setStatus(rowNumber: number, status: string) {
-  await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!K${rowNumber}:L${rowNumber}`, [
+  await updateSheetValues(getSheetId(), privatesRange(`K${rowNumber}:L${rowNumber}`), [
     [status, nowStamp()],
   ]);
 }
 
 export async function setLocation(rowNumber: number, location: string) {
-  await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!M${rowNumber}`, [[location]]);
+  await updateSheetValues(getSheetId(), privatesRange(`M${rowNumber}`), [[location]]);
 }
 
 export async function setContact(
   rowNumber: number,
   c: { firstName: string; surname: string; phone: string; email: string }
 ) {
-  await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!G${rowNumber}:J${rowNumber}`, [
+  await updateSheetValues(getSheetId(), privatesRange(`G${rowNumber}:J${rowNumber}`), [
     [c.firstName, c.surname, c.phone, c.email],
   ]);
 }
 
 export async function setTimes(rowNumber: number, dateKey: string, start: string, end: string) {
-  await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!D${rowNumber}:F${rowNumber}`, [[dateKey, start, end]]);
+  await updateSheetValues(getSheetId(), privatesRange(`D${rowNumber}:F${rowNumber}`), [[dateKey, start, end]]);
 }
 
 export async function setNotes(rowNumber: number, notes: string) {
-  await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!N${rowNumber}`, [[notes]]);
-  await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!L${rowNumber}`, [[nowStamp()]]);
+  await updateSheetValues(getSheetId(), privatesRange(`N${rowNumber}`), [[notes]]);
+  await updateSheetValues(getSheetId(), privatesRange(`L${rowNumber}`), [[nowStamp()]]);
 }
 
 // ── Codes ─────────────────────────────────────────────────────────────────
@@ -408,10 +410,10 @@ const AUTH_COOKIE = "kristen_privates_auth";
 
 function validPasscodes(): Array<{ role: ActorRole; passcode: string }> {
   const list: Array<{ role: ActorRole; passcode: string }> = [
-    { role: "kristen", passcode: process.env.KRISTEN_PRIVATES_PASSCODE ?? PRO_PRIVATES_KRISTEN_PASSCODE },
+    { role: "kristen", passcode: process.env.KRISTEN_PRIVATES_PASSCODE?.trim() || getProPrivatesKristenPasscode() },
   ];
   // The site admin passcode also works, but only when it's set explicitly (not the code default).
-  if (process.env.PRO_PRIVATES_PASSCODE) list.push({ role: "admin", passcode: PRO_PRIVATES_PASSCODE });
+  if (process.env.PRO_PRIVATES_PASSCODE) list.push({ role: "admin", passcode: getProPrivatesPasscode() });
   return list.filter((p) => p.passcode);
 }
 

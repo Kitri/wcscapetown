@@ -1,12 +1,13 @@
+import { tabs, range } from "@/lib/server/sheetTabs";
 import { NextResponse } from "next/server";
 import { appendToSheet, getSheetValues } from "@/lib/googleSheets";
 import { formatZaDateISO, formatZaMonthYear, parseZaDateISO } from "@/lib/zaDate";
 import {
   CHECKIN_EVENT_NAME,
-  CHECKIN_SPREADSHEET_ID,
+  getClassRegSheetId,
 } from "@/lib/server/checkinConfig";
 import { isCheckinAuthed } from "@/lib/server/checkinAuth";
-import { ATT_COL, ATTENDANCE_RANGE } from "@/lib/server/attendanceColumns";
+import { ATT_COL, attendanceRange } from "@/lib/server/attendanceColumns";
 import { formatZaTimestamp } from "@/lib/server/timestamp";
 import {
   CREDIT_USED_REASON,
@@ -26,7 +27,7 @@ function parseMemberId(raw: string): number {
 
 async function lookupMemberFullName(member_id: number): Promise<string> {
   // Only need id + first_name + surname
-  const rows = await getSheetValues(CHECKIN_SPREADSHEET_ID, "All_members!A:C");
+  const rows = await getSheetValues(getClassRegSheetId(), range(tabs.classRegMembers(), "A:C"));
   for (const row of rows) {
     const firstCell = (row[0] ?? "").trim().toLowerCase();
     if (!firstCell || firstCell === "member_id") continue;
@@ -42,7 +43,7 @@ async function lookupMemberFullName(member_id: number): Promise<string> {
   return "";
 }
 
-const FREE_ENTRY_RANGE = "'Free Entry'!A:F";
+const freeEntryRange = () => range(tabs.classRegFreeEntry(), "A:F");
 
 // Does this member already have the "monthly" Free Entry row for the month?
 function hasMonthlyFreeEntry(rows: string[][], memberId: number, monthYear: string): boolean {
@@ -145,7 +146,7 @@ export async function POST(request: Request) {
         );
       }
       // The second person must exist and must not already be checked in.
-      const existing = await getSheetValues(CHECKIN_SPREADSHEET_ID, "Attendance!A:D");
+      const existing = await getSheetValues(getClassRegSheetId(), range(tabs.classRegAttendance(), "A:D"));
       for (const row of existing) {
         const firstCell = (row[0] ?? "").trim().toLowerCase();
         if (!firstCell || firstCell === "member_id") continue;
@@ -167,7 +168,7 @@ export async function POST(request: Request) {
       // Buying two monthly passes: the second person must not already have one.
       if (isMonthlyType(type)) {
         const monthYear = formatZaMonthYear(date ?? undefined);
-        const freeEntryRows = await getSheetValues(CHECKIN_SPREADSHEET_ID, FREE_ENTRY_RANGE);
+        const freeEntryRows = await getSheetValues(getClassRegSheetId(), freeEntryRange());
         if (hasMonthlyFreeEntry(freeEntryRows, paid_for_member_id, monthYear)) {
           return NextResponse.json(
             { error: `Member ${paid_for_member_id} already has a monthly pass for ${monthYear}` },
@@ -190,7 +191,7 @@ export async function POST(request: Request) {
     if (tonightSession && isMonthlyType(type) && event.toLowerCase().includes("monday")) {
       // Written BEFORE the purchase row: tonight is already in this pass's price, and
       // the purchase resets the credit window so it is not credited again.
-      await appendToSheet(CHECKIN_SPREADSHEET_ID, ATTENDANCE_RANGE, [
+      await appendToSheet(getClassRegSheetId(), attendanceRange(), [
         [
           member_id,
           null,
@@ -244,7 +245,7 @@ export async function POST(request: Request) {
       ]
         .filter(Boolean)
         .join(" - ");
-      await appendToSheet(CHECKIN_SPREADSHEET_ID, ATTENDANCE_RANGE, [
+      await appendToSheet(getClassRegSheetId(), attendanceRange(), [
         [
           member_id,
           null, // column B: name lookup
@@ -281,7 +282,7 @@ export async function POST(request: Request) {
     } else {
       // Column B is a name lookup in the sheet, so it is skipped (null).
       // Columns: C date, D event, E paid_via, F amount, G type, H comment, I free_entry_reason, J timestamp
-      await appendToSheet(CHECKIN_SPREADSHEET_ID, ATTENDANCE_RANGE, [
+      await appendToSheet(getClassRegSheetId(), attendanceRange(), [
         [
           member_id,
           null,
@@ -319,7 +320,7 @@ export async function POST(request: Request) {
       } else {
         try {
           const monthYear = formatZaMonthYear(date ?? undefined);
-          const existing = await getSheetValues(CHECKIN_SPREADSHEET_ID, FREE_ENTRY_RANGE);
+          const existing = await getSheetValues(getClassRegSheetId(), freeEntryRange());
           // Avoid duplicates: skip anyone who already has the row for this month.
           const ids = (hasPaidFor ? [member_id, paid_for_member_id] : [member_id]).filter(
             (id) => !hasMonthlyFreeEntry(existing, id, monthYear)
@@ -327,8 +328,8 @@ export async function POST(request: Request) {
           if (ids.length > 0) {
             // Column B (full name) is a lookup formula in the sheet; leave it untouched.
             await appendToSheet(
-              CHECKIN_SPREADSHEET_ID,
-              FREE_ENTRY_RANGE,
+              getClassRegSheetId(),
+              freeEntryRange(),
               ids.map((id) => [
                 id,
                 null,

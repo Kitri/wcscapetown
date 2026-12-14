@@ -1,3 +1,4 @@
+import { tabs, range } from "@/lib/server/sheetTabs";
 // Column positions (0-based) of the "Attendance" sheet.
 // Column B (name) is a lookup formula in the sheet: the app never writes to it.
 export const ATT_COL = {
@@ -13,4 +14,4 @@ export const ATT_COL = {
   timestamp: 9, // J (when the check-in was recorded, Cape Town time)
 } as const;
 
-export const ATTENDANCE_RANGE = "Attendance!A:J";
+export const attendanceRange = () => range(tabs.classRegAttendance(), "A:J");

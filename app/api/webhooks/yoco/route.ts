@@ -175,13 +175,14 @@ async function resolveAddOnMemberIdsFromMetadata(
 // Sheet columns: A=Timestamp B=Email C=First Name D=Surname E=Role F=Level G=OrderRef H=Paid I=PaymentId
 async function updateSwingStrongPaymentStatus(orderId: string, status: string, paymentId?: string): Promise<void> {
   const sheetId = process.env.SHEET_ID_SWINGSTRONG;
-  if (!sheetId) {
-    console.warn('SHEET_ID_SWINGSTRONG not set — cannot update payment status for', orderId);
+  const tab = process.env.SWINGSTRONG_SHEET_TAB;
+  if (!sheetId || !tab) {
+    console.warn('SHEET_ID_SWINGSTRONG or SWINGSTRONG_SHEET_TAB not set — cannot update payment status for', orderId);
     return;
   }
 
   try {
-    const rows = await getSheetValues(sheetId, "'jeff workshop'!A:I");
+    const rows = await getSheetValues(sheetId, `'${tab}'!A:I`);
     const rowIndex = rows.findIndex((row) => row[6] === orderId); // column G (index 6) = OrderRef
     if (rowIndex === -1) {
       console.warn('Swingstrong order not found in sheet:', orderId);
@@ -190,7 +191,7 @@ async function updateSwingStrongPaymentStatus(orderId: string, status: string, p
     // Rows are 1-indexed in Sheets API; header is row 1 so data starts at row 2
     const sheetRowNumber = rowIndex + 1;
     // Update H (Paid) and I (PaymentId) in one write
-    await updateSheetValues(sheetId, `'jeff workshop'!H${sheetRowNumber}:I${sheetRowNumber}`, [
+    await updateSheetValues(sheetId, `'${tab}'!H${sheetRowNumber}:I${sheetRowNumber}`, [
       [status, paymentId ?? ''],
     ]);
   } catch (err) {

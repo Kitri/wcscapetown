@@ -1,3 +1,14 @@
+process.env.SHEET_ID_CLASS_REG_AUTOMATED = "test-sheet";
+process.env.SHEET_ID_TEACHING_ROSTER = "test-roster";
+process.env.CHECKIN_PASSCODE = "1234";
+process.env.CLASS_REG_MEMBERS_TAB = "All_members";
+process.env.CLASS_REG_ATTENDANCE_TAB = "Attendance";
+process.env.CLASS_REG_FREE_ENTRY_TAB = "Free Entry";
+process.env.CLASS_REG_TEACHERS_TAB = "Teachers";
+process.env.CLASS_REG_COSTS_TAB = "Costs";
+process.env.CLASS_REG_CHECKIN_REVERTED_TAB = "Check in reverted";
+process.env.ROSTER_SHEET_TAB = "Teaching Roster";
+
 import { CHECKIN_AUTH_COOKIE_NAME } from "@/lib/server/checkinConfig";
 
 jest.mock("@/lib/server/checkinAuth", () => ({
@@ -258,7 +269,7 @@ describe("GET /api/check-in/free-entry (parseMemberId + matchesApplicableDate)",
       if (range === "'Free Entry'!A:F") {
         return [["member_id", "", "entry_type", "applicable_date", "details", "reason"]];
       }
-      if (range === "Attendance!A:J") {
+      if (range === "'Attendance'!A:J") {
         return [["123", "Test Member", "2026-02-03", "Tuesday Pinelands", "Cash", "50", "Standard entry", "", ""]];
       }
       return [];
@@ -303,7 +314,7 @@ describe("GET /api/check-in/free-entry (parseMemberId + matchesApplicableDate)",
       if (range === "'Free Entry'!A:F") {
         return [["member_id", "", "entry_type", "applicable_date", "details", "reason"]];
       }
-      if (range === "Attendance!A:J") {
+      if (range === "'Attendance'!A:J") {
         return [["123", "Test Member", "2026-02-03", "Tuesday Pinelands", "", "0", "Teacher", "", ""]];
       }
       return [];
@@ -335,7 +346,7 @@ describe("GET /api/check-in/free-entry (parseMemberId + matchesApplicableDate)",
           ["123", "Test Member", "Free session", "5 sessions", "Welcome pass", "welcome 5-pass", "", "", ""],
         ];
       }
-      if (range === "Attendance!A:J") {
+      if (range === "'Attendance'!A:J") {
         // 2 of 5 already used -> this is session 3, 3 remaining
         return [
           ["member_id", "name", "date", "event", "paid_via", "paid_amount", "type", "comment", "free_entry_reason"],
@@ -374,7 +385,7 @@ describe("GET /api/check-in/free-entry (parseMemberId + matchesApplicableDate)",
           ["123", "Test Member", "Free session", "5 sessions", "", "welcome 5-pass", "", "", ""],
         ];
       }
-      if (range === "Attendance!A:J") {
+      if (range === "'Attendance'!A:J") {
         // 4 of 5 already used -> this is the 5th and last session
         return [
           ["123", "Test Member", "2026-01-05", "Monday Plumstead", "", "0", "Free session", "", "welcome 5-pass"],
@@ -410,7 +421,7 @@ describe("GET /api/check-in/free-entry (parseMemberId + matchesApplicableDate)",
           ["123", "Test Member", "Free session", "2 sessions", "", "welcome 2-pass", "", "", ""],
         ];
       }
-      if (range === "Attendance!A:J") {
+      if (range === "'Attendance'!A:J") {
         // Both sessions already used
         return [
           ["123", "Test Member", "2026-01-05", "Monday Plumstead", "", "0", "Free session", "", "welcome 2-pass"],
@@ -478,7 +489,7 @@ describe("POST /api/check-in/members (new member registration)", () => {
 
     expect(mockAppendToSheet).toHaveBeenCalledTimes(1);
     const callArgs = mockAppendToSheet.mock.calls[0];
-    expect(callArgs[1]).toBe("All_members!A:O");
+    expect(callArgs[1]).toBe("'All_members'!A:O");
 
     const rows = callArgs[2] as unknown as (string | number)[][];
     expect(rows[0][0]).toBe(12);
@@ -608,7 +619,7 @@ describe("GET /api/check-in/free-entry (live teaching roster)", () => {
     );
 
     mockGetSheetValues.mockImplementation(async (sheetId: string, range: string) => {
-      if (range === "Teachers!A:B") return TEACHERS;
+      if (range === "'Teachers'!A:B") return TEACHERS;
       if (range === "'Teaching Roster'!A:G") {
         rosterReads += 1;
         void sheetId;
@@ -669,7 +680,7 @@ describe("GET /api/check-in/free-entry (live teaching roster)", () => {
 
   it("still lets check-in continue if the roster cannot be read", async () => {
     mockGetSheetValues.mockImplementation(async (_s: string, range: string) => {
-      if (range === "Teachers!A:B") return TEACHERS;
+      if (range === "'Teachers'!A:B") return TEACHERS;
       if (range === "'Teaching Roster'!A:G") throw new Error("no access");
       return [["member_id", "", "entry_type", "applicable_date", "details", "reason"]];
     });
@@ -679,7 +690,7 @@ describe("GET /api/check-in/free-entry (live teaching roster)", () => {
 
   it("records a rostered teacher on a monthly pass as a rollover class", async () => {
     mockGetSheetValues.mockImplementation(async (_s: string, range: string) => {
-      if (range === "Teachers!A:B") return TEACHERS;
+      if (range === "'Teachers'!A:B") return TEACHERS;
       if (range === "'Teaching Roster'!A:G") return ROSTER;
       return [
         ["member_id", "", "entry_type", "applicable_date", "details", "reason"],
@@ -695,7 +706,7 @@ describe("GET /api/check-in/free-entry (live teaching roster)", () => {
 
   it("a newcomer-teacher roster entry outranks a core 'All Mondays' row", async () => {
     mockGetSheetValues.mockImplementation(async (_s: string, range: string) => {
-      if (range === "Teachers!A:B") return TEACHERS;
+      if (range === "'Teachers'!A:B") return TEACHERS;
       if (range === "'Teaching Roster'!A:G") return ROSTER;
       return [
         ["member_id", "", "entry_type", "applicable_date", "details", "reason"],
@@ -731,7 +742,7 @@ describe("GET /api/check-in/free-entry (door volunteers and teachers share one r
     freeEntryRows = [FREE_HDR];
     attendanceRows = [["member_id"]];
     mockGetSheetValues.mockImplementation(async (_s: string, range: string) => {
-      if (range === "Teachers!A:B") return TEACHERS;
+      if (range === "'Teachers'!A:B") return TEACHERS;
       if (range === "'Teaching Roster'!A:G") return ROSTER;
       if (range === "'Free Entry'!A:F") return freeEntryRows;
       return attendanceRows;
@@ -862,7 +873,7 @@ describe("POST /api/check-in/attendance", () => {
 
     expect(mockAppendToSheet).toHaveBeenCalledTimes(1);
     const [spreadsheetId, range, rows] = mockAppendToSheet.mock.calls[0];
-    expect(range).toBe("Attendance!A:J");
+    expect(range).toBe("'Attendance'!A:J");
 
     const row = (rows as (string | number)[][])[0];
     // Column B (name) is a lookup in the sheet: never written.
@@ -885,8 +896,8 @@ describe("POST /api/check-in/attendance", () => {
     const { POST } = await import("../app/api/check-in/attendance/route");
 
     mockGetSheetValues.mockImplementation(async (_id: string, range: string) => {
-      if (range === "Attendance!A:D") return [["7", "Test Member", "2026-02-03", "Monday Plumstead"]];
-      if (range === "All_members!A:C") return [["99", "Jane", "Doe"]];
+      if (range === "'Attendance'!A:D") return [["7", "Test Member", "2026-02-03", "Monday Plumstead"]];
+      if (range === "'All_members'!A:C") return [["99", "Jane", "Doe"]];
       return [];
     });
 
@@ -918,8 +929,8 @@ describe("POST /api/check-in/attendance", () => {
   it("charges the second person their own category price (R100 + R80 = R180)", async () => {
     const { POST } = await import("../app/api/check-in/attendance/route");
     mockGetSheetValues.mockImplementation(async (_id: string, range: string) => {
-      if (range === "Attendance!A:D") return [];
-      if (range === "All_members!A:C") return [["99", "Jane", "Doe"]];
+      if (range === "'Attendance'!A:D") return [];
+      if (range === "'All_members'!A:C") return [["99", "Jane", "Doe"]];
       return [];
     });
     mockAppendToSheet.mockReset();
@@ -942,7 +953,7 @@ describe("POST /api/check-in/attendance", () => {
     mockFormatZaMonthYear.mockImplementation(() => "November 2026");
     mockAppendToSheet.mockClear();
     mockGetSheetValues.mockImplementation(async (_s: string, range: string) => {
-      if (range === "All_members!A:C") return [["member_id", "first", "last"], ["43", "Sam", "Partner"]];
+      if (range === "'All_members'!A:C") return [["member_id", "first", "last"], ["43", "Sam", "Partner"]];
       return [];
     });
     const res = await POST(
@@ -958,7 +969,7 @@ describe("POST /api/check-in/attendance", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ free_entry_added: true, partner_free_entry_added: true });
 
-    const att = mockAppendToSheet.mock.calls.find((c) => String(c[1]).startsWith("Attendance"));
+    const att = mockAppendToSheet.mock.calls.find((c) => String(c[1]).startsWith("'Attendance'"));
     const [payer, second] = att![2] as unknown[][];
     expect(payer.slice(5, 9)).toEqual([
       427.5,
@@ -982,7 +993,7 @@ describe("POST /api/check-in/attendance", () => {
     mockFormatZaMonthYear.mockImplementation(() => "November 2026");
     mockAppendToSheet.mockClear();
     mockGetSheetValues.mockImplementation(async (_s: string, range: string) => {
-      if (range === "All_members!A:C") return [["member_id"], ["43", "Sam", "Partner"]];
+      if (range === "'All_members'!A:C") return [["member_id"], ["43", "Sam", "Partner"]];
       if (range === "'Free Entry'!A:F") return [["member_id"], ["43", "", "monthly", "November 2026", "", "monthly"]];
       return [];
     });
@@ -1000,8 +1011,8 @@ describe("POST /api/check-in/attendance", () => {
     const { POST } = await import("../app/api/check-in/attendance/route");
 
     mockGetSheetValues.mockImplementation(async (_id: string, range: string) => {
-      if (range === "Attendance!A:D") return [["99", "Test Member", "2026-02-03", "Monday Plumstead"]];
-      if (range === "All_members!A:C") return [["99", "Jane", "Doe"]];
+      if (range === "'Attendance'!A:D") return [["99", "Test Member", "2026-02-03", "Monday Plumstead"]];
+      if (range === "'All_members'!A:C") return [["99", "Jane", "Doe"]];
       return [];
     });
 
@@ -1261,7 +1272,7 @@ describe("POST /api/check-in/attendance", () => {
       })
     );
     expect(res.status).toBe(200);
-    const att = mockAppendToSheet.mock.calls.filter((c) => String(c[1]).startsWith("Attendance"));
+    const att = mockAppendToSheet.mock.calls.filter((c) => String(c[1]).startsWith("'Attendance'"));
     expect(att).toHaveLength(2);
     expect(att[0][2][0][6]).toBe("Welcoming committee");
     expect(att[0][2][0][5]).toBe(0);
@@ -1415,7 +1426,7 @@ describe("POST /api/check-in/attendance", () => {
       })
     );
     expect(await res.json()).toMatchObject({ free_entry_added: true });
-    const att = mockAppendToSheet.mock.calls.filter((c) => String(c[1]).startsWith("Attendance"));
+    const att = mockAppendToSheet.mock.calls.filter((c) => String(c[1]).startsWith("'Attendance'"));
     expect(att[0][2][0].slice(5, 9)).toEqual([0, "Teacher", expect.any(String), "teacher"]);
     expect(att[1][2][0][7]).toBe("Session discount R150 - Pass price includes 1 upcoming session");
   });

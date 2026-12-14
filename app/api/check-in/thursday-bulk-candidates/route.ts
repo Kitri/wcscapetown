@@ -1,7 +1,8 @@
+import { tabs, range } from "@/lib/server/sheetTabs";
 import { NextResponse } from "next/server";
 import { getSheetValues } from "@/lib/googleSheets";
 import { formatZaDateISO, parseZaDateISO } from "@/lib/zaDate";
-import { CHECKIN_SPREADSHEET_ID } from "@/lib/server/checkinConfig";
+import { getClassRegSheetId } from "@/lib/server/checkinConfig";
 import { isCheckinAuthed } from "@/lib/server/checkinAuth";
 import { ATT_COL } from "@/lib/server/attendanceColumns";
 
@@ -51,8 +52,8 @@ export async function GET(request: Request) {
     }
 
     const [attendanceRows, memberRows] = await Promise.all([
-      getSheetValues(CHECKIN_SPREADSHEET_ID, "Attendance!A:D"),
-      getSheetValues(CHECKIN_SPREADSHEET_ID, "All_members!A:C"),
+      getSheetValues(getClassRegSheetId(), range(tabs.classRegAttendance(), "A:D")),
+      getSheetValues(getClassRegSheetId(), range(tabs.classRegMembers(), "A:C")),
     ]);
 
     const previousSessionDates = new Set<string>();

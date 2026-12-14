@@ -1,12 +1,15 @@
 import { createHash, randomUUID } from "crypto";
 import { cookies, headers } from "next/headers";
 import { appendToSheet, ensureSheetTab, getSheetValues, updateSheetValues } from "@/lib/googleSheets";
+import { requireEnv } from "@/lib/server/env";
 import { Ballot, RoutineConfig, defaultConfig, sanitizeBallot } from "@/lib/routineVote/shared";
 
 // Stored in the "Routine Vote" spreadsheet (must be shared with the service account as Editor), two tabs:
 //   "Routine Vote Config"  A2 holds the config as JSON (edited from /routine-vote/admin)
 //   "Routine Vote"         one row per submission; a voter's latest row in the current round counts
-const SHEET_ID = process.env.SHEET_ID_ROUTINE_VOTE ?? "1TOSIS78sjgzKv8rbneQk-W6XANE57PbNAUK_9IJU21o";
+function getSheetId(): string {
+  return requireEnv("SHEET_ID_ROUTINE_VOTE");
+}
 const CONFIG_TAB = "Routine Vote Config";
 const VOTES_TAB = "Routine Vote";
 const VOTE_HEADERS = ["Timestamp", "Round", "Voter", "Device", "Network", "Ballot (JSON)", "Ballot (names)", "Country"];
@@ -17,17 +20,17 @@ const ADMIN_COOKIE = "rv_admin";
 let tabsReady = false;
 async function ensureTabs() {
   if (tabsReady) return;
-  await ensureSheetTab(SHEET_ID, CONFIG_TAB, ["Config (JSON) — edit from /routine-vote/admin"]);
-  await ensureSheetTab(SHEET_ID, VOTES_TAB, VOTE_HEADERS);
+  await ensureSheetTab(getSheetId(), CONFIG_TAB, ["Config (JSON) — edit from /routine-vote/admin"]);
+  await ensureSheetTab(getSheetId(), VOTES_TAB, VOTE_HEADERS);
   // Headers for columns added after the tab was made. Note is free text; Weight multiplies that vote
   // (blank = 1, e.g. 2 for the head judge).
-  await updateSheetValues(SHEET_ID, `'${VOTES_TAB}'!H1:J1`, [["Country", "Note", "Weight"]]);
+  await updateSheetValues(getSheetId(), `'${VOTES_TAB}'!H1:J1`, [["Country", "Note", "Weight"]]);
   tabsReady = true;
 }
 
 export async function loadConfig(): Promise<RoutineConfig> {
   await ensureTabs();
-  const rows = await getSheetValues(SHEET_ID, `'${CONFIG_TAB}'!A2`);
+  const rows = await getSheetValues(getSheetId(), `'${CONFIG_TAB}'!A2`);
   const raw = rows[0]?.[0];
   if (!raw) return defaultConfig();
   try {
@@ -39,7 +42,7 @@ export async function loadConfig(): Promise<RoutineConfig> {
 
 export async function saveConfig(cfg: RoutineConfig): Promise<void> {
   await ensureTabs();
-  await updateSheetValues(SHEET_ID, `'${CONFIG_TAB}'!A2`, [[JSON.stringify(cfg)]]);
+  await updateSheetValues(getSheetId(), `'${CONFIG_TAB}'!A2`, [[JSON.stringify(cfg)]]);
 }
 
 export type StoredVote = {
@@ -61,7 +64,7 @@ function parseWeight(cell: string | undefined): number {
 /** Latest vote per voter in the given round. */
 export async function loadVotes(cfg: RoutineConfig): Promise<StoredVote[]> {
   await ensureTabs();
-  const rows = await getSheetValues(SHEET_ID, `'${VOTES_TAB}'!A:J`);
+  const rows = await getSheetValues(getSheetId(), `'${VOTES_TAB}'!A:J`);
   const latest = new Map<string, StoredVote>();
   rows.slice(1).forEach((r) => {
     if (Number(r[1]) !== cfg.round) return;
@@ -93,7 +96,7 @@ export async function loadVotes(cfg: RoutineConfig): Promise<StoredVote[]> {
 
 export async function appendVote(cfg: RoutineConfig, v: Omit<StoredVote, "at" | "weight">, names: string): Promise<void> {
   await ensureTabs();
-  await appendToSheet(SHEET_ID, `'${VOTES_TAB}'!A:H`, [
+  await appendToSheet(getSheetId(), `'${VOTES_TAB}'!A:H`, [
     [new Date().toISOString(), cfg.round, v.voter, v.device, v.network, JSON.stringify(v.ballot), names, v.country],
   ]);
 }

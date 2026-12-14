@@ -1,7 +1,8 @@
+import { tabs, range } from "@/lib/server/sheetTabs";
 import { NextResponse } from "next/server";
 import { appendToSheet, getSheetValues } from "@/lib/googleSheets";
 import { formatZaDateISO, parseZaDateISO } from "@/lib/zaDate";
-import { CHECKIN_EVENT_NAME, CHECKIN_SPREADSHEET_ID } from "@/lib/server/checkinConfig";
+import { CHECKIN_EVENT_NAME, getClassRegSheetId } from "@/lib/server/checkinConfig";
 import { isCheckinAuthed } from "@/lib/server/checkinAuth";
 
 type Member = {
@@ -58,7 +59,7 @@ async function loadMembers(): Promise<Member[]> {
   }
 
   // Read enough columns to include pensioner/student (column O)
-  const rows = await getSheetValues(CHECKIN_SPREADSHEET_ID, "All_members!A:O");
+  const rows = await getSheetValues(getClassRegSheetId(), range(tabs.classRegMembers(), "A:O"));
   const members = rows
     .filter((r) => (r[0] ?? "").trim().toLowerCase() !== "member_id")
     .map(parseMemberRow)
@@ -76,7 +77,7 @@ function parseMemberId(raw: string): number {
 }
 
 async function getNextMemberId(): Promise<number> {
-  const col = await getSheetValues(CHECKIN_SPREADSHEET_ID, "All_members!A:A");
+  const col = await getSheetValues(getClassRegSheetId(), range(tabs.classRegMembers(), "A:A"));
 
   // Find last numeric id (skip header row etc)
   let lastId = 0;
@@ -260,7 +261,7 @@ export async function POST(request: Request) {
       (body.level2Reason ?? "").trim(),
     ];
 
-    await appendToSheet(CHECKIN_SPREADSHEET_ID, "All_members!A:O", [row]);
+    await appendToSheet(getClassRegSheetId(), range(tabs.classRegMembers(), "A:O"), [row]);
     membersCache = null;
 
     const created: Member = {

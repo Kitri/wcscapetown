@@ -1,6 +1,7 @@
+import { tabs, range } from "@/lib/server/sheetTabs";
 import { NextResponse } from "next/server";
 import { getSheetValues } from "@/lib/googleSheets";
-import { CHECKIN_SPREADSHEET_ID } from "@/lib/server/checkinConfig";
+import { getClassRegSheetId } from "@/lib/server/checkinConfig";
 import { isCheckinAuthed } from "@/lib/server/checkinAuth";
 
 function parseMemberId(raw: string): number {
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Invalid member_id" }, { status: 400 });
     }
 
-    const rows = await getSheetValues(CHECKIN_SPREADSHEET_ID, "All_members!A:O");
+    const rows = await getSheetValues(getClassRegSheetId(), range(tabs.classRegMembers(), "A:O"));
 
     for (const row of rows) {
       const firstCell = (row[0] ?? "").trim().toLowerCase();

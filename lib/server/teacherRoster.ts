@@ -1,8 +1,8 @@
+import { tabs, range } from "@/lib/server/sheetTabs";
 import { getSheetValues } from "@/lib/googleSheets";
 import {
-  CHECKIN_SPREADSHEET_ID,
-  ROSTER_SHEET_TAB,
-  ROSTER_SPREADSHEET_ID,
+  getClassRegSheetId,
+  getRosterSpreadsheetId,
 } from "@/lib/server/checkinConfig";
 
 export type TeacherRole = "teacher" | "newcomer teacher";
@@ -49,7 +49,7 @@ async function loadTeacherDirectory(): Promise<TeacherDirectory> {
   }
 
   // Teachers tab in the check-in DB: A = member_id, B = roster name(s) (comma separated)
-  const rows = await getSheetValues(CHECKIN_SPREADSHEET_ID, "Teachers!A:B");
+  const rows = await getSheetValues(getClassRegSheetId(), range(tabs.classRegTeachers(), "A:B"));
   const byMember = new Map<number, Set<string>>();
   const known = new Set<string>();
 
@@ -82,8 +82,8 @@ async function loadRosterRows(): Promise<string[][]> {
     return rosterCache.rows;
   }
   const rows = await getSheetValues(
-    ROSTER_SPREADSHEET_ID,
-    `'${ROSTER_SHEET_TAB}'!A:G`
+    getRosterSpreadsheetId(),
+    range(tabs.roster(), "A:G")
   );
   rosterCache = { ts: Date.now(), rows };
   return rows;

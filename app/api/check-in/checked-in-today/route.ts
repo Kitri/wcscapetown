@@ -1,7 +1,8 @@
+import { tabs, range } from "@/lib/server/sheetTabs";
 import { NextResponse } from "next/server";
 import { getSheetValues } from "@/lib/googleSheets";
 import { formatZaDateISO, parseZaDateISO } from "@/lib/zaDate";
-import { CHECKIN_EVENT_NAME, CHECKIN_SPREADSHEET_ID } from "@/lib/server/checkinConfig";
+import { CHECKIN_EVENT_NAME, getClassRegSheetId } from "@/lib/server/checkinConfig";
 import { isCheckinAuthed } from "@/lib/server/checkinAuth";
 import { ATT_COL } from "@/lib/server/attendanceColumns";
 
@@ -43,7 +44,7 @@ export async function GET(request: Request) {
 
     const idToName = new Map<number, string>();
     // Members mapping
-    const memberRows = await getSheetValues(CHECKIN_SPREADSHEET_ID, "All_members!A:C");
+    const memberRows = await getSheetValues(getClassRegSheetId(), range(tabs.classRegMembers(), "A:C"));
     for (const row of memberRows) {
       const firstCell = (row[0] ?? "").trim().toLowerCase();
       if (!firstCell || firstCell === "member_id") continue;
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
       if (full_name) idToName.set(id, full_name);
     }
 
-    const attendanceRows = await getSheetValues(CHECKIN_SPREADSHEET_ID, "Attendance!A:H");
+    const attendanceRows = await getSheetValues(getClassRegSheetId(), range(tabs.classRegAttendance(), "A:H"));
 
     const items: Item[] = [];
     for (let i = 0; i < attendanceRows.length; i++) {

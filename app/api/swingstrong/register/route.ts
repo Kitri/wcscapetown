@@ -65,15 +65,19 @@ export async function POST(request: Request) {
   // Write initial row to Google Sheet
   // Columns: A=Timestamp B=Email C=First Name D=Surname E=Role F=Level G=OrderRef H=Paid I=PaymentId
   const sheetId = process.env.SHEET_ID_SWINGSTRONG;
-  if (sheetId) {
-    try {
-      await appendToSheet(sheetId, "'jeff workshop'!A:I", [
-        [timestamp, email, name, surname, role, experience, orderRef, 'pending', ''],
-      ]);
-    } catch (err) {
-      // Best-effort — don't block payment if sheet write fails
-      logError('swingstrong_register', 'Sheet append failed', { orderRef }, err instanceof Error ? err : new Error(String(err))).catch(console.error);
-    }
+  const tab = process.env.SWINGSTRONG_SHEET_TAB;
+  if (!sheetId || !tab) {
+    // Without the sheet the payment webhook can't record the booking, so don't take payment.
+    console.error('SHEET_ID_SWINGSTRONG or SWINGSTRONG_SHEET_TAB not set');
+    return NextResponse.json({ error: 'Registration system not configured.' }, { status: 500 });
+  }
+  try {
+    await appendToSheet(sheetId, `'${tab}'!A:I`, [
+      [timestamp, email, name, surname, role, experience, orderRef, 'pending', ''],
+    ]);
+  } catch (err) {
+    // Best-effort — don't block payment if sheet write fails
+    logError('swingstrong_register', 'Sheet append failed', { orderRef }, err instanceof Error ? err : new Error(String(err))).catch(console.error);
   }
 
   // Create Yoco checkout

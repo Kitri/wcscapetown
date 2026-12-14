@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import {
   CHECKIN_AUTH_COOKIE_NAME,
-  CHECKIN_PASSCODE,
+  getCheckinPasscode,
 } from "@/lib/server/checkinConfig";
 
 export async function POST(request: Request) {
   try {
     const { passcode } = (await request.json()) as { passcode?: string };
 
-    if (!passcode || passcode !== CHECKIN_PASSCODE) {
+    if (!passcode || passcode !== getCheckinPasscode()) {
       return NextResponse.json({ ok: false }, { status: 401 });
     }
 

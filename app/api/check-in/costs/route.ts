@@ -1,3 +1,4 @@
+import { tabs, range } from "@/lib/server/sheetTabs";
 import { NextResponse } from "next/server";
 import { getSheetValues } from "@/lib/googleSheets";
 import {
@@ -7,7 +8,7 @@ import {
   formatZaDateISO,
   parseZaDateISO,
 } from "@/lib/zaDate";
-import { CHECKIN_SPREADSHEET_ID } from "@/lib/server/checkinConfig";
+import { getClassRegSheetId } from "@/lib/server/checkinConfig";
 import { isCheckinAuthed } from "@/lib/server/checkinAuth";
 
 const ALLOWED_TYPE_CANONICAL: Record<string, string> = {
@@ -49,7 +50,7 @@ export async function GET(request: Request) {
     const effectiveDate = date ?? undefined;
 
     // Read full columns (includes header row); skip any header-like rows ourselves.
-    const values = await getSheetValues(CHECKIN_SPREADSHEET_ID, "Costs!A:B");
+    const values = await getSheetValues(getClassRegSheetId(), range(tabs.classRegCosts(), "A:B"));
 
     const costs: Record<string, number> = {};
     for (const [typeRaw, priceRaw] of values) {

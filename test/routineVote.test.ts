@@ -1,3 +1,5 @@
+process.env.SHEET_ID_ROUTINE_VOTE = "test-routine-sheet";
+
 import { Ballot, allPairs, computeResults, defaultConfig, pairName, sanitizeBallot, suggestFormation, videoEmbed } from '../lib/routineVote/shared';
 
 // Test rotation: video k pairs lead i with follow (i + k) % 4.

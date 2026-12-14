@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import {
   PRO_PRIVATES_AUTH_COOKIE_NAME,
-  PRO_PRIVATES_HAROLD_PASSCODE,
-  PRO_PRIVATES_IF_PASSCODE,
-  PRO_PRIVATES_KRISTEN_PASSCODE,
-  PRO_PRIVATES_PASSCODE,
+  getProPrivatesHaroldPasscode,
+  getProPrivatesIfPasscode,
+  getProPrivatesKristenPasscode,
+  getProPrivatesPasscode,
   PRO_PRIVATES_PRO_SESSION_MAX_AGE,
 } from "@/lib/server/proPrivatesConfig";
 import {
@@ -30,22 +30,22 @@ export async function POST(request: Request) {
       | { role: "pro"; scope: ProViewerScope };
 
     if (normalizedUser === "admin") {
-      if (passcode !== PRO_PRIVATES_PASSCODE) {
+      if (passcode !== getProPrivatesPasscode()) {
         return NextResponse.json({ ok: false }, { status: 401 });
       }
       session = { role: "admin" };
     } else if (normalizedUser === "if") {
-      if (passcode !== PRO_PRIVATES_IF_PASSCODE) {
+      if (passcode !== getProPrivatesIfPasscode()) {
         return NextResponse.json({ ok: false }, { status: 401 });
       }
       session = { role: "pro", scope: "if" };
     } else if (normalizedUser === "harold") {
-      if (passcode !== PRO_PRIVATES_HAROLD_PASSCODE) {
+      if (passcode !== getProPrivatesHaroldPasscode()) {
         return NextResponse.json({ ok: false }, { status: 401 });
       }
       session = { role: "pro", scope: "harold" };
     } else if (normalizedUser === "kristen") {
-      if (passcode !== PRO_PRIVATES_KRISTEN_PASSCODE) {
+      if (passcode !== getProPrivatesKristenPasscode()) {
         return NextResponse.json({ ok: false }, { status: 401 });
       }
       session = { role: "pro", scope: "kristen" };
