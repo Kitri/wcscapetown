@@ -182,7 +182,7 @@ export default function AdminClient({ initialAuthed }: { initialAuthed: boolean 
     .filter(Boolean);
   const top = results?.lineups.slice(0, 5) ?? [];
   const couple = new Map(results?.couples.map((t) => [t.id, t]) ?? []);
-  const maxPts = Math.max(1, ...(results?.couples.map((t) => t.points) ?? [0]));
+  const maxPts = Math.max(1, ...(results?.couples.map((t) => t.combined) ?? [0]));
   const hasVotes = !!results && results.voters > 0;
   const formation = top[0] ? suggestFormation(top[0].scores) : null;
 
@@ -336,7 +336,7 @@ export default function AdminClient({ initialAuthed }: { initialAuthed: boolean 
             </div>
 
             <h3 className="mt-6 font-semibold">Couples</h3>
-            <p className="text-xs text-text-dark/60">Picks from each video · favourite votes · couple points</p>
+            <p className="text-xs text-text-dark/60">Full couple score (couple votes + both dancers&apos; ranking points) · best-in-video picks · favourite votes</p>
             <div className="mt-2 overflow-x-auto">
               <table className="w-full text-center text-sm">
                 <thead>
@@ -357,11 +357,11 @@ export default function AdminClient({ initialAuthed }: { initialAuthed: boolean 
                           <td
                             key={fi}
                             className="p-2"
-                            style={{ background: t ? `rgba(219,64,156,${(t.points / maxPts) * 0.45})` : undefined }}
+                            style={{ background: t ? `rgba(219,64,156,${(t.combined / maxPts) * 0.45})` : undefined }}
                           >
                             {t ? (
                               <>
-                                <strong>{t.points}</strong>
+                                <strong>{t.combined}</strong>
                                 <span className="block text-xs text-text-dark/60">
                                   {t.videoPicks}× · {t.best}★
                                 </span>

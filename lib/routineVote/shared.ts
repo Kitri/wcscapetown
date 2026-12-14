@@ -12,10 +12,11 @@ export const COUPLES_NEEDED = 3;
 /** Max different voters from one internet connection (a household may share Wi-Fi). */
 export const NETWORK_CAP = 3;
 
-/** Points per ballot. A couple picked as best in its video gets VIDEO_PICK; overall best adds OVERALL_BEST. */
+/** Points per ballot. A couple picked as best in its video gets VIDEO_PICK; overall best adds OVERALL_BEST.
+ *  Both are 6 for the couple: 3 for each dancer. */
 export const WEIGHTS = {
-  VIDEO_PICK: 3,
-  OVERALL_BEST: 3,
+  VIDEO_PICK: 6,
+  OVERALL_BEST: 6,
   /** Individual ranking: 1st = 3, 2nd = 2, 3rd = 1, 4th = 0 (for leads and follows alike). */
   RANK: [3, 2, 1, 0],
 };
@@ -135,7 +136,15 @@ export function sanitizeBallot(cfg: RoutineConfig, input: unknown): Ballot | nul
   return { videoPicks: [...b.videoPicks], leadRank: [...b.leadRank], followRank: [...b.followRank], best: b.best };
 }
 
-export type CoupleTally = { id: string; videoPicks: number; best: number; points: number };
+export type CoupleTally = {
+  id: string;
+  videoPicks: number;
+  best: number;
+  /** points from couple votes only */
+  points: number;
+  /** points + the lead's and the follow's ranking points: the couple's full score */
+  combined: number;
+};
 export type DancerTally = {
   index: number;
   points: number;
@@ -160,7 +169,7 @@ export type Results = {
 /** weights[i] multiplies ballots[i] (default 1), e.g. 2 for the head judge. */
 export function computeResults(cfg: RoutineConfig, ballots: Ballot[], weights: number[] = []): Results {
   const couples = new Map<string, CoupleTally>();
-  for (const id of allPairs(cfg)) couples.set(id, { id, videoPicks: 0, best: 0, points: 0 });
+  for (const id of allPairs(cfg)) couples.set(id, { id, videoPicks: 0, best: 0, points: 0, combined: 0 });
 
   const dancers = (n: number) =>
     Array.from({ length: n }, (_, index) => ({
@@ -223,6 +232,10 @@ export function computeResults(cfg: RoutineConfig, ballots: Ballot[], weights: n
     return (couples.get(id)?.points ?? 0) + leads[p.lead].points + follows[p.follow].points;
   };
 
+  couples.forEach((c) => {
+    c.combined = combined(c.id);
+  });
+
   const ids = [...couples.keys()];
   const lineups: Lineup[] = [];
   const pick = (start: number, chosen: string[]) => {
@@ -249,7 +262,7 @@ export function computeResults(cfg: RoutineConfig, ballots: Ballot[], weights: n
   return {
     voters: ballots.length,
     totalWeight,
-    couples: [...couples.values()].sort((a, b) => b.points - a.points),
+    couples: [...couples.values()].sort((a, b) => b.combined - a.combined),
     leads: finish(leads),
     follows: finish(follows),
     lineups,
