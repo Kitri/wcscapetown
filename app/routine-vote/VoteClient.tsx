@@ -297,7 +297,15 @@ export default function VoteClient() {
           <details className="mt-3 rounded-xl bg-white p-3 text-sm" open>
             <summary className="cursor-pointer font-semibold">Who&apos;s who in this video</summary>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={v.still} alt={`Couples in video ${k + 1}`} className="mt-2 w-full rounded-lg" />
+            <img
+              src={v.still}
+              alt={`Couples in video ${k + 1}`}
+              className="mt-2 w-full rounded-lg"
+              onError={(e) => {
+                const box = e.currentTarget.closest('details');
+                if (box) box.style.display = 'none';
+              }}
+            />
           </details>
         )}
         <p className="mt-5 font-semibold">Which couple here would light up the stage?</p>

@@ -1,13 +1,15 @@
 'use client';
 
+import { useState } from 'react';
 import { videoEmbed } from '@/lib/routineVote/shared';
 
 export default function VideoEmbed({ url, label, poster }: { url: string; label: string; poster?: string }) {
   const v = videoEmbed(url);
-  if (v.kind === 'none') {
+  const [failed, setFailed] = useState(false);
+  if (v.kind === 'none' || failed) {
     return (
       <div className="aspect-video w-full rounded-xl bg-text-dark/5 flex items-center justify-center text-text-dark/50 text-sm">
-        Video coming soon
+        {failed ? 'Video no longer available' : 'Video coming soon'}
       </div>
     );
   }
@@ -29,6 +31,7 @@ export default function VideoEmbed({ url, label, poster }: { url: string; label:
       <video
         src={v.src}
         poster={poster}
+        onError={() => setFailed(true)}
         controls
         playsInline
         preload="metadata"

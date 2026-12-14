@@ -72,19 +72,16 @@ export function defaultConfig(): RoutineConfig {
     note: DEFAULT_NOTE,
     resultsThanks: DEFAULT_RESULTS_THANKS,
     resultsNote: DEFAULT_RESULTS_NOTE,
-    // Audition videos from 10 Dec 2026 (files in public/images/routine).
+    // Audition videos from 10 Dec 2026. The video files were removed after the vote; the pairings stay
+    // so saved votes still line up with the couples.
     leads: ['Michael', 'Tim', 'Justin', 'Liam'],
     follows: ['Penelope', 'Jess', 'Mercia', 'Danica'],
     videos: [
-      { file: 'IMG_7459', follows: [0, 1, 2, 3] },
-      { file: 'IMG_7460', follows: [2, 0, 3, 1] },
-      { file: 'IMG_7461', follows: [3, 2, 1, 0] },
-      { file: 'IMG_7462', follows: [1, 3, 0, 2] },
-    ].map((v) => ({
-      url: `/images/routine/${v.file}.mp4`,
-      still: `/images/routine/${v.file}_still.jpeg`,
-      follows: v.follows,
-    })),
+      [0, 1, 2, 3],
+      [2, 0, 3, 1],
+      [3, 2, 1, 0],
+      [1, 3, 0, 2],
+    ].map((follows) => ({ url: '', follows })),
     open: false,
     showResults: false,
     round: 1,
