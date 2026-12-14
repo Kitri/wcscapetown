@@ -13,10 +13,11 @@ import {
 } from '@/lib/db';
 import { logApiResponse } from '@/lib/blobLogger';
 import {
-  KRISTEN_INTENSIVE_SHEET_ID,
-  KRISTEN_INTENSIVE_SHEET_TAB,
-  KRISTEN_INTENSIVE_RANGE,
+  BOOKED_STATUSES,
+  kristenIntensiveRange,
   KRISTEN_INTENSIVE_YOCO_SOURCE,
+  STATUS,
+  getKristenIntensiveSheetId,
 } from '@/lib/server/kristenIntensiveConfig';
 import { sendIntensiveConfirmation } from '@/lib/server/kristenIntensiveEmail';
 import {
@@ -200,32 +201,46 @@ async function updateSwingStrongPaymentStatus(orderId: string, status: string, p
 // ─── Event handler ────────────────────────────────────────────────────────────
 
 // Kristen intensive sheet helper
-// Sheet columns: A=Timestamp B=Email C=First Name D=Surname E=Role F=Level G=OrderID H=Status I=payment_id
-// Returns the registration so the caller can email a confirmation the first time it's marked paid.
-async function updateKristenIntensivePaymentStatus(
+// Sheet columns: A=Timestamp B=Email C=First Name D=Surname E=Role F=Level G=OrderID H=Status
+//                I=payment_id J=Teacher fund amount (R) K=Yoco amount (R)
+// Marks the Yoco part paid: "pending" -> "paid", "teacher_fund_and_yoco_pending" -> "teacher_fund_and_yoco_paid".
+// Returns the registration so the caller can email a confirmation the first time it's confirmed.
+// Throws on sheet/config errors so the webhook returns 500 and Yoco retries, rather than
+// leaving a paid booking unconfirmed.
+async function markKristenIntensiveYocoPaid(
   orderId: string,
-  status: string,
   paymentId?: string
-): Promise<{ email: string; firstName: string; previousStatus: string } | null> {
-  try {
-    const rows = await getSheetValues(KRISTEN_INTENSIVE_SHEET_ID, KRISTEN_INTENSIVE_RANGE);
-    const rowIndex = rows.findIndex((row) => row[6] === orderId); // column G (index 6) = OrderID
-    if (rowIndex === -1) {
-      console.warn('Kristen intensive order not found in sheet:', orderId);
-      return null;
-    }
-    const row = rows[rowIndex];
-    const sheetRowNumber = rowIndex + 1;
-    await updateSheetValues(
-      KRISTEN_INTENSIVE_SHEET_ID,
-      `'${KRISTEN_INTENSIVE_SHEET_TAB}'!H${sheetRowNumber}:I${sheetRowNumber}`,
-      [[status, paymentId ?? '']]
-    );
-    return { email: row[1] ?? '', firstName: row[2] ?? '', previousStatus: (row[7] ?? '').toLowerCase() };
-  } catch (err) {
-    console.error('Failed to update Kristen intensive sheet status:', err);
+): Promise<{ email: string; firstName: string; wasConfirmed: boolean; fundCents: number; yocoCents: number } | null> {
+  const sheetId = getKristenIntensiveSheetId();
+  const rows = await getSheetValues(sheetId, kristenIntensiveRange());
+  const rowIndex = rows.findIndex((row) => row[6] === orderId); // column G (index 6) = OrderID
+  if (rowIndex === -1) {
+    console.warn('Kristen intensive order not found in sheet:', orderId);
     return null;
   }
+  const row = rows[rowIndex];
+  const previousStatus = (row[7] ?? '').trim().toLowerCase();
+  if (previousStatus === STATUS.teacherFund) {
+    // Fully covered by the teacher fund: there should be no Yoco payment for it. Don't overwrite.
+    console.warn('Yoco payment received for a teacher-fund-only Kristen booking; left unchanged:', orderId);
+    return null;
+  }
+  const isSplit = previousStatus === STATUS.fundAndYocoPending || previousStatus === STATUS.fundAndYocoPaid;
+  const newStatus = isSplit ? STATUS.fundAndYocoPaid : STATUS.paid;
+  const sheetRowNumber = rowIndex + 1;
+  await updateSheetValues(
+    sheetId,
+    kristenIntensiveRange(`H${sheetRowNumber}:I${sheetRowNumber}`),
+    [[newStatus, paymentId ?? '']]
+  );
+  const cents = (v: string | undefined) => Math.round((parseFloat((v ?? '').replace(/[^0-9.]/g, '')) || 0) * 100);
+  return {
+    email: row[1] ?? '',
+    firstName: row[2] ?? '',
+    wasConfirmed: BOOKED_STATUSES.has(previousStatus),
+    fundCents: cents(row[9]),
+    yocoCents: cents(row[10]),
+  };
 }
 
 async function handleEvent(event: YocoEvent) {
@@ -274,10 +289,17 @@ async function handleEvent(event: YocoEvent) {
         const checkoutId = event.payload.metadata?.checkoutId;
 
         if (orderId) {
-          const reg = await updateKristenIntensivePaymentStatus(orderId, 'paid', paymentId);
-          // Only email the first time this order is marked paid (Yoco can retry webhooks).
-          if (reg && reg.previousStatus !== 'paid') {
-            await sendIntensiveConfirmation({ email: reg.email, firstName: reg.firstName, orderRef: orderId });
+          const reg = await markKristenIntensiveYocoPaid(orderId, paymentId);
+          // Only email the first time this order is confirmed (Yoco can retry webhooks).
+          if (reg && !reg.wasConfirmed) {
+            await sendIntensiveConfirmation({
+              email: reg.email,
+              firstName: reg.firstName,
+              orderRef: orderId,
+              fundCents: reg.fundCents,
+              // Older rows have no column K: the Yoco amount is then the amount Yoco charged.
+              yocoCents: reg.yocoCents || Number(event.payload.amount) || 0,
+            });
           }
         }
         if (checkoutId && paymentId) {

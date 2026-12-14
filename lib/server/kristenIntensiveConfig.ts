@@ -1,19 +1,39 @@
 // Kristen Wallace intensive — 16 December 2026
-// Registrations are written to the "Kristen Workshop" Google Sheet (shared with the service account).
-// Columns: A=Timestamp B=Email C=First Name D=Surname E=Role F=Level G=OrderID H=Status I=payment_id
+import { requireEnv } from "@/lib/server/env";
+import { range, tabs } from "@/lib/server/sheetTabs";
 
-export const KRISTEN_INTENSIVE_SHEET_ID =
-  process.env.SHEET_ID_KRISTEN_INTENSIVE ??
-  "1wQUScAICNHSILVZ5nYFlF9ZEjJlo6VJB98cgO2wnGKk";
+// Bookings go to the "Kristen Workshop" spreadsheet (shared with the service account),
+// on the tab named by KRISTEN_WORKSHOP_TAB. Both come from the environment.
+export function getKristenIntensiveSheetId(): string {
+  return requireEnv("SHEET_ID_KRISTEN_INTENSIVE");
+}
 
-// Tab name in the sheet (it was copied from the Swing Strong sheet, hence the name).
-export const KRISTEN_INTENSIVE_SHEET_TAB = "Jeff Workshop";
 
-export const KRISTEN_INTENSIVE_RANGE = `'${KRISTEN_INTENSIVE_SHEET_TAB}'!A:I`;
+// Columns: A=Timestamp B=Email C=First Name D=Surname E=Role F=Level G=OrderID H=Status
+//          I=payment_id J=Teacher fund amount (R) K=Yoco amount (R)
+export function kristenIntensiveRange(cells = "A:K"): string {
+  return range(tabs.kristenWorkshop(), cells);
+}
 
-export const KRISTEN_INTENSIVE_PRICE_CENTS = 25000; // R250
+export { KRISTEN_INTENSIVE_PRICE_CENTS } from "@/lib/kristenIntensivePricing";
 
 export const KRISTEN_INTENSIVE_YOCO_SOURCE = "kristen_intensive";
+
+// Status column (H) values.
+export const STATUS = {
+  pending: "pending", // Yoco checkout created, not paid yet
+  paid: "paid", // fully paid via Yoco
+  teacherFund: "teacher_fund", // fully covered by the teacher fund
+  fundAndYocoPending: "teacher_fund_and_yoco_pending", // fund covers part, Yoco remainder not paid yet
+  fundAndYocoPaid: "teacher_fund_and_yoco_paid", // fund covers part, Yoco remainder paid
+} as const;
+
+// A row with one of these statuses is a confirmed booking.
+export const BOOKED_STATUSES: ReadonlySet<string> = new Set([
+  STATUS.paid,
+  STATUS.teacherFund,
+  STATUS.fundAndYocoPaid,
+]);
 
 // Event details used in the confirmation email (keep in step with app/kristen-intensive/page.tsx).
 export const KRISTEN_INTENSIVE_DETAILS = {

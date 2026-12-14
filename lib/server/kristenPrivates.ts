@@ -6,7 +6,7 @@ import {
   getSheetValues,
   updateSheetValues,
 } from "@/lib/googleSheets";
-import { KRISTEN_INTENSIVE_SHEET_ID } from "./kristenIntensiveConfig";
+import { getKristenIntensiveSheetId } from "./kristenIntensiveConfig";
 import {
   PRO_PRIVATES_KRISTEN_PASSCODE,
   PRO_PRIVATES_PASSCODE,
@@ -49,7 +49,10 @@ import {
 // Location on a booking row overrides the day's venue for that person.
 
 export const KRISTEN_PRIVATES_TAB = process.env.KRISTEN_PRIVATES_SHEET_TAB ?? "Kristen Privates";
-const SHEET_ID = process.env.SHEET_ID_KRISTEN_PRIVATES ?? KRISTEN_INTENSIVE_SHEET_ID;
+// Read per request so a missing env var fails clearly at request time, not at build.
+function getSheetId(): string {
+  return process.env.SHEET_ID_KRISTEN_PRIVATES?.trim() || getKristenIntensiveSheetId();
+}
 const RANGE = `'${KRISTEN_PRIVATES_TAB}'!A:N`;
 const HEADERS = [
   "Created At",
@@ -97,7 +100,7 @@ function nowStamp(): string {
 let tabReady = false;
 async function ensureTab() {
   if (tabReady) return;
-  await ensureSheetTab(SHEET_ID, KRISTEN_PRIVATES_TAB, HEADERS);
+  await ensureSheetTab(getSheetId(), KRISTEN_PRIVATES_TAB, HEADERS);
   tabReady = true;
 }
 
@@ -108,7 +111,7 @@ function lessonMinutes(start: string, end: string): number {
 
 export async function loadEntries(): Promise<Entry[]> {
   await ensureTab();
-  const rows = await getSheetValues(SHEET_ID, RANGE);
+  const rows = await getSheetValues(getSheetId(), RANGE);
   const out: Entry[] = [];
   rows.forEach((r, i) => {
     if (i === 0) return; // header
@@ -274,7 +277,7 @@ export async function appendRows(rows: NewRow[]) {
   await ensureTab();
   const t = nowStamp();
   await appendToSheet(
-    SHEET_ID,
+    getSheetId(),
     RANGE,
     rows.map((r) => [
       t,
@@ -296,31 +299,31 @@ export async function appendRows(rows: NewRow[]) {
 }
 
 export async function setStatus(rowNumber: number, status: string) {
-  await updateSheetValues(SHEET_ID, `'${KRISTEN_PRIVATES_TAB}'!K${rowNumber}:L${rowNumber}`, [
+  await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!K${rowNumber}:L${rowNumber}`, [
     [status, nowStamp()],
   ]);
 }
 
 export async function setLocation(rowNumber: number, location: string) {
-  await updateSheetValues(SHEET_ID, `'${KRISTEN_PRIVATES_TAB}'!M${rowNumber}`, [[location]]);
+  await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!M${rowNumber}`, [[location]]);
 }
 
 export async function setContact(
   rowNumber: number,
   c: { firstName: string; surname: string; phone: string; email: string }
 ) {
-  await updateSheetValues(SHEET_ID, `'${KRISTEN_PRIVATES_TAB}'!G${rowNumber}:J${rowNumber}`, [
+  await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!G${rowNumber}:J${rowNumber}`, [
     [c.firstName, c.surname, c.phone, c.email],
   ]);
 }
 
 export async function setTimes(rowNumber: number, dateKey: string, start: string, end: string) {
-  await updateSheetValues(SHEET_ID, `'${KRISTEN_PRIVATES_TAB}'!D${rowNumber}:F${rowNumber}`, [[dateKey, start, end]]);
+  await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!D${rowNumber}:F${rowNumber}`, [[dateKey, start, end]]);
 }
 
 export async function setNotes(rowNumber: number, notes: string) {
-  await updateSheetValues(SHEET_ID, `'${KRISTEN_PRIVATES_TAB}'!N${rowNumber}`, [[notes]]);
-  await updateSheetValues(SHEET_ID, `'${KRISTEN_PRIVATES_TAB}'!L${rowNumber}`, [[nowStamp()]]);
+  await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!N${rowNumber}`, [[notes]]);
+  await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!L${rowNumber}`, [[nowStamp()]]);
 }
 
 // ── Codes ─────────────────────────────────────────────────────────────────

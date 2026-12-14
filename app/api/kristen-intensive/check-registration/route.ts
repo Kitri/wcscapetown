@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getSheetValues } from '@/lib/googleSheets';
-import { KRISTEN_INTENSIVE_SHEET_ID, KRISTEN_INTENSIVE_RANGE } from '@/lib/server/kristenIntensiveConfig';
+import { BOOKED_STATUSES } from '@/lib/server/kristenIntensiveConfig';
+import { readBookingRows } from '@/lib/server/kristenIntensiveBookings';
 
 // Sheet columns: A=Timestamp B=Email C=First Name D=Surname E=Role F=Level G=OrderID H=Status I=payment_id
 
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const rows = await getSheetValues(KRISTEN_INTENSIVE_SHEET_ID, KRISTEN_INTENSIVE_RANGE);
+    const rows = await readBookingRows();
     const dataRows = rows.slice(1); // skip header
 
     const matches = email
@@ -46,7 +46,9 @@ export async function POST(request: Request) {
     }
 
     // Someone may have an abandoned 'pending' row and a later 'paid' row — prefer the paid one.
-    const paidMatch = matches.find((row) => (row[7] ?? '').toLowerCase() === 'paid');
+    // Paid, teacher fund, and teacher fund + Yoco (once paid) all count as booked.
+    const isBooked = (row: string[]) => BOOKED_STATUSES.has((row[7] ?? '').trim().toLowerCase());
+    const paidMatch = matches.find(isBooked);
     const match = paidMatch ?? matches[matches.length - 1];
 
     return NextResponse.json({

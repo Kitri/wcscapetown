@@ -1,12 +1,22 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import Header from '@/components/Header';
+import { KRISTEN_INTENSIVE_PRICE_CENTS, teacherFundCoverCents } from '@/lib/kristenIntensivePricing';
 
 type Role = 'Lead' | 'Follow' | '';
 type Experience = 'newcomer' | 'level1' | 'level2' | '';
+
+interface LookupResult {
+  alreadyBooked: boolean;
+  message?: string;
+  teacher: { balanceCents: number | null; priceCents: number } | null;
+}
+
+const PRICE_CENTS = KRISTEN_INTENSIVE_PRICE_CENTS;
+const rands = (cents: number) => `R${(cents / 100).toFixed(2).replace(/\.00$/, '')}`;
 
 interface CheckResult {
   found: boolean;
@@ -35,6 +45,54 @@ export default function KristenIntensive() {
   const [checkResult, setCheckResult] = useState<CheckResult | null>(null);
 
   const formRef = useRef<HTMLDivElement>(null);
+
+  // Once email, first name and surname are filled in, ask the server whether this
+  // person is already booked, and whether they're a current teacher with a fund balance.
+  // The register route checks all of this again.
+  const [lookup, setLookup] = useState<LookupResult | null>(null);
+  const [teacherFund, setTeacherFund] = useState(false);
+  const [lookupNonce, setLookupNonce] = useState(0);
+  const [lookupFailed, setLookupFailed] = useState(false);
+
+  useEffect(() => {
+    const e = email.trim();
+    const f = name.trim();
+    const s = surname.trim();
+    setLookup(null);
+    setTeacherFund(false);
+    setLookupFailed(false);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) || !f || !s) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/kristen-intensive/lookup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: e, firstName: f, surname: s }),
+        });
+        if (!res.ok) {
+          if (!cancelled) setLookupFailed(true);
+          return;
+        }
+        const data = (await res.json()) as LookupResult;
+        if (!cancelled) setLookup(data);
+      } catch {
+        // The register route still checks everything; tell the person the check didn't run.
+        if (!cancelled) setLookupFailed(true);
+      }
+    }, 500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [email, name, surname, lookupNonce]);
+
+  const alreadyBooked = Boolean(lookup?.alreadyBooked);
+  const teacherInfo = lookup?.teacher ?? null;
+  const balanceCents = teacherInfo?.balanceCents ?? null;
+  const fundAvailableCents = teacherFundCoverCents(balanceCents);
+  const fundCents = teacherFund ? fundAvailableCents : 0;
+  const yocoCents = PRICE_CENTS - fundCents;
 
   const scrollToForm = () => {
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -73,7 +131,14 @@ export default function KristenIntensive() {
       const res = await fetch('/api/kristen-intensive/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, surname, email, role, experience }),
+        body: JSON.stringify({
+          name,
+          surname,
+          email,
+          role,
+          experience,
+          ...(teacherFund ? { teacherFund: true, expectedFundCents: fundCents } : {}),
+        }),
       });
 
       const data = await res.json();
@@ -81,6 +146,7 @@ export default function KristenIntensive() {
       if (!res.ok) {
         setError(data.error || 'Something went wrong. Please try again.');
         setLoading(false);
+        if (data.balanceChanged || data.alreadyBooked) setLookupNonce((n) => n + 1); // refresh what the form shows
         return;
       }
 
@@ -409,6 +475,54 @@ export default function KristenIntensive() {
                   </div>
                 </div>
 
+                {lookupFailed && (
+                  <p className="text-xs text-text-dark/60">
+                    We couldn&apos;t check for an existing booking or teacher fund just now. You can still book; teachers, try again in a minute to use the fund.
+                  </p>
+                )}
+
+                {alreadyBooked && (
+                  <div className="rounded-lg border-2 p-4 text-sm" style={{ borderColor: accentTint(0.35), backgroundColor: accentTint(0.08) }}>
+                    <p className="font-semibold" style={{ color: ACCENT }}>Already booked</p>
+                    <p className="text-text-dark/80 mt-1">
+                      {lookup?.message ?? 'You’re already booked. Please check your email for your reference, or contact admin.'}
+                    </p>
+                  </div>
+                )}
+
+                {!alreadyBooked && teacherInfo && (
+                  <div className="rounded-lg border-2 p-4 space-y-2" style={{ borderColor: accentTint(0.35), backgroundColor: accentTint(0.05) }}>
+                    {balanceCents === null ? (
+                      <p className="text-sm text-text-dark/70">
+                        You&apos;re on our teachers list, but we couldn&apos;t find your teacher fund balance. Book and pay below, or email hello@wcscapetown.co.za.
+                      </p>
+                    ) : fundAvailableCents <= 0 ? (
+                      <p className="text-sm text-text-dark/70">
+                        Your teacher fund balance is {rands(Math.max(balanceCents, 0))}, so this booking is paid via Yoco.
+                      </p>
+                    ) : (
+                      <label className="flex items-start gap-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={teacherFund}
+                          onChange={(e) => setTeacherFund(e.target.checked)}
+                          className="mt-1 h-4 w-4"
+                          style={{ accentColor: ACCENT }}
+                        />
+                        <span>
+                          <span className="block text-sm font-semibold">Use teacher fund</span>
+                          <span className="block text-xs text-text-dark/70 mt-0.5">
+                            Teacher fund balance: {rands(balanceCents)}.{' '}
+                            {fundAvailableCents >= PRICE_CENTS
+                              ? `It covers the full ${rands(PRICE_CENTS)}, so you won’t be taken to Yoco.`
+                              : `Use ${rands(fundAvailableCents)} from your fund and pay the other ${rands(PRICE_CENTS - fundAvailableCents)} via Yoco?`}
+                          </span>
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                )}
+
                 {error && (
                   <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 text-sm">
                     {error}
@@ -417,23 +531,29 @@ export default function KristenIntensive() {
 
                 <button
                   type="submit"
-                  disabled={loading}
+                  disabled={loading || alreadyBooked}
                   className="w-full text-white py-4 rounded-lg font-semibold text-lg hover:-translate-y-0.5 hover:shadow-lg transition-all disabled:opacity-60 disabled:cursor-not-allowed disabled:transform-none"
                   style={{ backgroundColor: ACCENT }}
                 >
                   {loading ? (
                     <span className="flex items-center justify-center gap-2">
                       <span className="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full" />
-                      Preparing payment…
+                      {yocoCents === 0 ? 'Booking…' : 'Preparing payment…'}
                     </span>
                   ) : (
-                    'Book & Pay — R250'
+                    yocoCents === 0
+                      ? 'Book with teacher fund'
+                      : fundCents > 0
+                        ? `Book & pay ${rands(yocoCents)} via Yoco`
+                        : 'Book & Pay — R250'
                   )}
                 </button>
 
-                <p className="text-xs text-text-dark/50 text-center">
-                  Secure payment via Yoco. No card details stored on our servers.
-                </p>
+                {yocoCents > 0 && (
+                  <p className="text-xs text-text-dark/50 text-center">
+                    Secure payment via Yoco. No card details stored on our servers.
+                  </p>
+                )}
               </form>
 
               <p className="text-center text-sm text-text-dark/60 mt-6">

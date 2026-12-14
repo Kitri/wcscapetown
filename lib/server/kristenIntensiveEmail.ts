@@ -9,22 +9,44 @@ export async function sendIntensiveConfirmation(opts: {
   email: string;
   firstName: string;
   orderRef: string;
+  /** Amount covered by the teacher fund, in cents (0 when none). */
+  fundCents?: number;
+  /** Amount paid via Yoco, in cents. */
+  yocoCents?: number;
 }): Promise<SendResult> {
   if (!opts.email) return { ok: false, error: "No email address." };
   const base = siteUrl();
   const name = opts.firstName || "there";
+  const fundCents = opts.fundCents ?? 0;
+  const yocoCents = opts.yocoCents ?? 0;
+  const r = (c: number) => `R${(c / 100).toFixed(2).replace(/\.00$/, "")}`;
+  const usesFund = fundCents > 0;
+  // Payment lines: what the teacher fund covers and what was paid via Yoco.
+  const payments: [string, string][] = usesFund
+    ? [
+        ["Teacher fund", r(fundCents)],
+        ...(yocoCents > 0 ? ([["Paid via Yoco", r(yocoCents)]] as [string, string][]) : []),
+      ]
+    : [["Paid", yocoCents > 0 ? r(yocoCents) : EV.price]];
+  const intro = usesFund
+    ? `You're booked for the ${EV.title}.`
+    : `Your payment is confirmed and you're booked for the ${EV.title}.`;
+  const claimNote = usesFund
+    ? `Please remember to submit a claim from the teacher fund for ${r(fundCents)}.`
+    : "";
   const subject = `You're booked: ${EV.title}, ${EV.date.replace(/ \d{4}$/, "")}`;
 
   const text = [
     `Hi ${name},`,
     "",
-    `Your payment is confirmed and you're booked for the ${EV.title}.`,
+    intro,
     "",
     `Date: ${EV.date}`,
     `Time: ${EV.time}`,
     `Venue: ${EV.venue}`,
-    `Paid: ${EV.price}`,
+    ...payments.map(([label, value]) => `${label}: ${value}`),
     `Order reference: ${opts.orderRef}`,
+    ...(claimNote ? ["", claimNote] : []),
     "",
     "What to bring:",
     ...EV.bring.map((b) => `• ${b}`),
@@ -47,14 +69,15 @@ export async function sendIntensiveConfirmation(opts: {
     <div style="background:#fff;border-radius:14px;padding:24px">
       <p style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:${ACCENT};font-weight:700;margin:0 0 6px">${esc(EV.title)}</p>
       <h1 style="font-size:22px;margin:0 0 12px">You're booked, ${esc(name)}! 🎉</h1>
-      <p style="font-size:15px;margin:0 0 16px">Your payment is confirmed. Here are the details.</p>
+      <p style="font-size:15px;margin:0 0 16px">${usesFund ? "You're booked." : "Your payment is confirmed."} Here are the details.</p>
       <table style="border-collapse:collapse;margin:0 0 16px">
         ${row("Date", EV.date)}
         ${row("Time", EV.time)}
         ${row("Venue", EV.venue)}
-        ${row("Paid", EV.price)}
+        ${payments.map(([label, value]) => row(label, value)).join("")}
         ${row("Reference", opts.orderRef)}
       </table>
+      ${claimNote ? `<p style="font-size:14px;margin:0 0 16px;background:#fff8d6;border-radius:8px;padding:10px 12px">${esc(claimNote)}</p>` : ""}
       <div style="background:#e8f3fb;border-radius:10px;padding:12px 14px;font-size:14px;margin:0 0 16px">
         <strong style="color:${ACCENT}">What to bring</strong>
         <ul style="margin:6px 0 0;padding-left:18px">${EV.bring.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>
