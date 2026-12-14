@@ -63,12 +63,20 @@ export async function POST(request: Request) {
 
   // ── Teacher fund: no Yoco payment, current teachers only, once per email ────
   if (data.teacherFund === true) {
+    let isTeacher = false;
+    try {
+      isTeacher = await isCurrentTeacherEmail(email);
+    } catch (err) {
+      logError('kristen_intensive_register', 'Teachers list read failed', { orderRef }, err instanceof Error ? err : new Error(String(err))).catch(console.error);
+      return NextResponse.json({ error: "We couldn't check the teachers list right now. Please try again in a minute." }, { status: 500 });
+    }
+    if (!isTeacher) {
+      logInfo('kristen_intensive_register', 'Teacher fund refused: not a teacher email', { orderRef, email }).catch(console.error);
+      return NextResponse.json({ error: "The teacher fund is only for WCS CT teachers, and this email isn't on the teachers list. Untick the box to pay normally, or email hello@wcscapetown.co.za." }, { status: 403 });
+    }
+
     let alreadyBooked = false;
     try {
-      if (!(await isCurrentTeacherEmail(email))) {
-        logInfo('kristen_intensive_register', 'Teacher fund refused: not a teacher email', { orderRef, email }).catch(console.error);
-        return NextResponse.json({ error: "The teacher fund is only for WCS CT teachers, and this email isn't on the teachers list. Untick the box to pay normally, or email hello@wcscapetown.co.za." }, { status: 403 });
-      }
       const rows = await getSheetValues(KRISTEN_INTENSIVE_SHEET_ID, KRISTEN_INTENSIVE_RANGE);
       alreadyBooked = rows.some(
         (row) =>
@@ -76,8 +84,8 @@ export async function POST(request: Request) {
           (row[7] ?? '').trim().toLowerCase() === KRISTEN_INTENSIVE_TEACHER_FUND_STATUS
       );
     } catch (err) {
-      logError('kristen_intensive_register', 'Teacher fund check failed', { orderRef }, err instanceof Error ? err : new Error(String(err))).catch(console.error);
-      return NextResponse.json({ error: "We couldn't check the teachers list right now. Please try again in a minute." }, { status: 500 });
+      logError('kristen_intensive_register', 'Intensive sheet read failed (duplicate check)', { orderRef }, err instanceof Error ? err : new Error(String(err))).catch(console.error);
+      return NextResponse.json({ error: "We couldn't check existing bookings right now. Please try again in a minute." }, { status: 500 });
     }
     if (alreadyBooked) {
       return NextResponse.json({ error: "There's already a teacher-fund booking for this email, so you're booked. Use \"Check your registration\" below to confirm." }, { status: 409 });
