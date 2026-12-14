@@ -15,6 +15,12 @@ export const KRISTEN_INTENSIVE_PRICE_CENTS = 25000; // R250
 
 export const KRISTEN_INTENSIVE_YOCO_SOURCE = "kristen_intensive";
 
+// Teachers can book on the teacher fund instead of paying through Yoco.
+// Only emails listed above "Archive" on the Teaching Roster's Teachers tab qualify
+// (see lib/server/teacherEmails.ts), and only one teacher-fund booking per email.
+// Sheet status (column H) for teacher-fund bookings. Counts as booked, like "paid".
+export const KRISTEN_INTENSIVE_TEACHER_FUND_STATUS = "teacher_fund";
+
 // Event details used in the confirmation email (keep in step with app/kristen-intensive/page.tsx).
 export const KRISTEN_INTENSIVE_DETAILS = {
   title: "Kristen Wallace Intensive",

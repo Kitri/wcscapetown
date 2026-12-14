@@ -10,6 +10,7 @@ const ACCENT = '#1C8AD1';
 function SuccessContent() {
   const searchParams = useSearchParams();
   const reference = searchParams.get('ref');
+  const teacherFund = searchParams.get('fund') === 'teacher';
 
   return (
     <>
@@ -27,7 +28,11 @@ function SuccessContent() {
           </h1>
 
           <p className="text-text-dark/70 mb-6">
-            Payment confirmed for the <strong>Kristen Wallace Intensive</strong> on 16 December 2026. R250 paid.
+            {teacherFund ? (
+              <>Booked on the teacher fund for the <strong>Kristen Wallace Intensive</strong> on 16 December 2026.</>
+            ) : (
+              <>Payment confirmed for the <strong>Kristen Wallace Intensive</strong> on 16 December 2026. R250 paid.</>
+            )}
           </p>
           <p className="text-sm text-text-dark/60 -mt-4 mb-6">A confirmation email is on its way.</p>
 

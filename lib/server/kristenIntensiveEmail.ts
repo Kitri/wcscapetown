@@ -9,21 +9,26 @@ export async function sendIntensiveConfirmation(opts: {
   email: string;
   firstName: string;
   orderRef: string;
+  teacherFund?: boolean;
 }): Promise<SendResult> {
   if (!opts.email) return { ok: false, error: "No email address." };
   const base = siteUrl();
   const name = opts.firstName || "there";
+  const paidLabel = opts.teacherFund ? "Covered by the teacher fund" : EV.price;
+  const intro = opts.teacherFund
+    ? `You're booked for the ${EV.title} on the teacher fund.`
+    : `Your payment is confirmed and you're booked for the ${EV.title}.`;
   const subject = `You're booked: ${EV.title}, ${EV.date.replace(/ \d{4}$/, "")}`;
 
   const text = [
     `Hi ${name},`,
     "",
-    `Your payment is confirmed and you're booked for the ${EV.title}.`,
+    intro,
     "",
     `Date: ${EV.date}`,
     `Time: ${EV.time}`,
     `Venue: ${EV.venue}`,
-    `Paid: ${EV.price}`,
+    `Paid: ${paidLabel}`,
     `Order reference: ${opts.orderRef}`,
     "",
     "What to bring:",
@@ -47,12 +52,12 @@ export async function sendIntensiveConfirmation(opts: {
     <div style="background:#fff;border-radius:14px;padding:24px">
       <p style="font-size:12px;letter-spacing:2px;text-transform:uppercase;color:${ACCENT};font-weight:700;margin:0 0 6px">${esc(EV.title)}</p>
       <h1 style="font-size:22px;margin:0 0 12px">You're booked, ${esc(name)}! 🎉</h1>
-      <p style="font-size:15px;margin:0 0 16px">Your payment is confirmed. Here are the details.</p>
+      <p style="font-size:15px;margin:0 0 16px">${opts.teacherFund ? "You're booked on the teacher fund." : "Your payment is confirmed."} Here are the details.</p>
       <table style="border-collapse:collapse;margin:0 0 16px">
         ${row("Date", EV.date)}
         ${row("Time", EV.time)}
         ${row("Venue", EV.venue)}
-        ${row("Paid", EV.price)}
+        ${row("Paid", paidLabel)}
         ${row("Reference", opts.orderRef)}
       </table>
       <div style="background:#e8f3fb;border-radius:10px;padding:12px 14px;font-size:14px;margin:0 0 16px">

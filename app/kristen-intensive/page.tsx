@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import Header from '@/components/Header';
@@ -26,6 +26,43 @@ export default function KristenIntensive() {
   const [experience, setExperience] = useState<Experience>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  // Teacher fund: the box only shows once the email matches a current teacher.
+  // The server checks the email again when booking.
+  const [isTeacher, setIsTeacher] = useState(false);
+  const [teacherFund, setTeacherFund] = useState(false);
+
+  useEffect(() => {
+    const trimmed = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setIsTeacher(false);
+      setTeacherFund(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/kristen-intensive/teacher-check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: trimmed }),
+        });
+        const data = await res.json();
+        if (cancelled) return;
+        setIsTeacher(Boolean(data.teacher));
+        if (!data.teacher) setTeacherFund(false);
+      } catch {
+        if (!cancelled) {
+          setIsTeacher(false);
+          setTeacherFund(false);
+        }
+      }
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [email]);
 
   const [checkEmail, setCheckEmail] = useState('');
   const [checkFirst, setCheckFirst] = useState('');
@@ -73,7 +110,14 @@ export default function KristenIntensive() {
       const res = await fetch('/api/kristen-intensive/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, surname, email, role, experience }),
+        body: JSON.stringify({
+          name,
+          surname,
+          email,
+          role,
+          experience,
+          ...(teacherFund ? { teacherFund: true } : {}),
+        }),
       });
 
       const data = await res.json();
@@ -409,6 +453,24 @@ export default function KristenIntensive() {
                   </div>
                 </div>
 
+                {isTeacher && (
+                  <div className="rounded-lg border-2 p-4 space-y-3" style={{ borderColor: accentTint(0.35), backgroundColor: accentTint(0.05) }}>
+                    <label className="flex items-start gap-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={teacherFund}
+                        onChange={(e) => setTeacherFund(e.target.checked)}
+                        className="mt-1 h-4 w-4"
+                        style={{ accentColor: ACCENT }}
+                      />
+                      <span>
+                        <span className="block text-sm font-semibold">Pay using teacher fund</span>
+                        <span className="block text-xs text-text-dark/60">You&apos;re on our teachers list, so the fund can cover your spot. You won&apos;t be taken to Yoco.</span>
+                      </span>
+                    </label>
+                  </div>
+                )}
+
                 {error && (
                   <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 text-sm">
                     {error}
@@ -424,16 +486,18 @@ export default function KristenIntensive() {
                   {loading ? (
                     <span className="flex items-center justify-center gap-2">
                       <span className="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full" />
-                      Preparing payment…
+                      {teacherFund ? 'Booking…' : 'Preparing payment…'}
                     </span>
                   ) : (
-                    'Book & Pay — R250'
+                    teacherFund ? 'Book with teacher fund' : 'Book & Pay — R250'
                   )}
                 </button>
 
-                <p className="text-xs text-text-dark/50 text-center">
-                  Secure payment via Yoco. No card details stored on our servers.
-                </p>
+                {!teacherFund && (
+                  <p className="text-xs text-text-dark/50 text-center">
+                    Secure payment via Yoco. No card details stored on our servers.
+                  </p>
+                )}
               </form>
 
               <p className="text-center text-sm text-text-dark/60 mt-6">

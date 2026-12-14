@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { appendToSheet } from '@/lib/googleSheets';
+import { appendToSheet, getSheetValues } from '@/lib/googleSheets';
 import { logInfo, logError, logApiResponse } from '@/lib/blobLogger';
 import { saveSwingStrongYocoResult } from '@/lib/db';
 import {
@@ -7,7 +7,10 @@ import {
   KRISTEN_INTENSIVE_RANGE,
   KRISTEN_INTENSIVE_PRICE_CENTS,
   KRISTEN_INTENSIVE_YOCO_SOURCE,
+  KRISTEN_INTENSIVE_TEACHER_FUND_STATUS,
 } from '@/lib/server/kristenIntensiveConfig';
+import { sendIntensiveConfirmation } from '@/lib/server/kristenIntensiveEmail';
+import { isCurrentTeacherEmail } from '@/lib/server/teacherEmails';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -57,6 +60,50 @@ export async function POST(request: Request) {
   const experience = isNonEmptyString(data.experience) ? (data.experience as string).trim().slice(0, 20) : '';
   const timestamp = new Date().toISOString();
   const orderRef = generateOrderRef();
+
+  // ── Teacher fund: no Yoco payment, current teachers only, once per email ────
+  if (data.teacherFund === true) {
+    let alreadyBooked = false;
+    try {
+      if (!(await isCurrentTeacherEmail(email))) {
+        logInfo('kristen_intensive_register', 'Teacher fund refused: not a teacher email', { orderRef, email }).catch(console.error);
+        return NextResponse.json({ error: "The teacher fund is only for WCS CT teachers, and this email isn't on the teachers list. Untick the box to pay normally, or email hello@wcscapetown.co.za." }, { status: 403 });
+      }
+      const rows = await getSheetValues(KRISTEN_INTENSIVE_SHEET_ID, KRISTEN_INTENSIVE_RANGE);
+      alreadyBooked = rows.some(
+        (row) =>
+          (row[1] ?? '').trim().toLowerCase() === email &&
+          (row[7] ?? '').trim().toLowerCase() === KRISTEN_INTENSIVE_TEACHER_FUND_STATUS
+      );
+    } catch (err) {
+      logError('kristen_intensive_register', 'Teacher fund check failed', { orderRef }, err instanceof Error ? err : new Error(String(err))).catch(console.error);
+      return NextResponse.json({ error: "We couldn't check the teachers list right now. Please try again in a minute." }, { status: 500 });
+    }
+    if (alreadyBooked) {
+      return NextResponse.json({ error: "There's already a teacher-fund booking for this email, so you're booked. Use \"Check your registration\" below to confirm." }, { status: 409 });
+    }
+
+    try {
+      await appendToSheet(KRISTEN_INTENSIVE_SHEET_ID, KRISTEN_INTENSIVE_RANGE, [
+        [timestamp, email, name, surname, role, experience, orderRef, KRISTEN_INTENSIVE_TEACHER_FUND_STATUS, ''],
+      ]);
+    } catch (err) {
+      // Unlike the Yoco flow, the sheet row IS the booking here, so a failed write is a failed booking.
+      logError('kristen_intensive_register', 'Teacher fund sheet append failed', { orderRef }, err instanceof Error ? err : new Error(String(err))).catch(console.error);
+      return NextResponse.json({ error: 'Failed to save your booking. Please try again.' }, { status: 500 });
+    }
+
+    logInfo('kristen_intensive_register', 'Teacher fund booking', { orderRef, email }).catch(console.error);
+    await sendIntensiveConfirmation({ email, firstName: name, orderRef, teacherFund: true }).catch((err) =>
+      logError('kristen_intensive_register', 'Teacher fund email failed', { orderRef }, err instanceof Error ? err : new Error(String(err))).catch(console.error)
+    );
+
+    return NextResponse.json({
+      success: true,
+      checkoutUrl: `/kristen-intensive/success?ref=${orderRef}&fund=teacher`,
+      reference: orderRef,
+    });
+  }
 
   if (!process.env.YOCO_CO_SECRET_KEY || !process.env.NEXT_PUBLIC_BASE_URL) {
     console.error('Missing YOCO_CO_SECRET_KEY or NEXT_PUBLIC_BASE_URL');
