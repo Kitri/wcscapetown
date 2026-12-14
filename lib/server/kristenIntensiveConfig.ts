@@ -6,8 +6,9 @@ export const KRISTEN_INTENSIVE_SHEET_ID =
   process.env.SHEET_ID_KRISTEN_INTENSIVE ??
   "1wQUScAICNHSILVZ5nYFlF9ZEjJlo6VJB98cgO2wnGKk";
 
-// Tab name in the sheet (it was copied from the Swing Strong sheet, hence the name).
-export const KRISTEN_INTENSIVE_SHEET_TAB = "Jeff Workshop";
+// Tab name in the sheet. Set KRISTEN_INTENSIVE_SHEET_TAB if the tab is renamed.
+export const KRISTEN_INTENSIVE_SHEET_TAB =
+  process.env.KRISTEN_INTENSIVE_SHEET_TAB ?? "Kristen Workshop";
 
 export const KRISTEN_INTENSIVE_RANGE = `'${KRISTEN_INTENSIVE_SHEET_TAB}'!A:I`;
 
