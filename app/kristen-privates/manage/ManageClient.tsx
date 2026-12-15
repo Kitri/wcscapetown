@@ -199,6 +199,7 @@ function BookingView({
           surname: booking.surname,
           phone: booking.phone,
           email: booking.email,
+          people: booking.people,
           slots: booking.slots.filter((x) => x.id !== id).map((x) => ({ id: x.id, minutes: x.minutes })),
         }),
       });
@@ -350,6 +351,7 @@ function BookingView({
         <p className="font-semibold mb-2">Your contact details</p>
         <p>{booking.firstName} {booking.surname}</p>
         <p>📱 {booking.phone}</p>
+        <p>👥 {booking.people > 1 ? `${booking.people} people` : 'Just you'}</p>
         {booking.email && <p>✉️ {booking.email}</p>}
       </div>
 
@@ -386,6 +388,7 @@ function EditBooking({ booking, onClose, onSaved }: { booking: Booking; onClose:
     surname: booking.surname,
     phone: booking.phone,
     email: booking.email,
+    people: booking.people ?? 1,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

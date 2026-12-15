@@ -39,6 +39,7 @@ type LessonItem = {
     surname: string;
     phone: string;
     email: string;
+    people: number;
     location: string;
     notes: string;
   };
@@ -518,6 +519,9 @@ function LessonRow({
           <div className="flex flex-wrap items-center gap-x-2">
             <p className="font-semibold">{b.firstName} {b.surname}</p>
             <span className="font-mono text-[11px] text-text-dark/45">{b.code}</span>
+            {b.people > 1 && (
+              <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-purple-100 text-purple-800">👥 {b.people} people</span>
+            )}
             {slot.minutes !== LESSON_MINUTES && (
               <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded" style={{ backgroundColor: accentTint(0.15), color: ACCENT }}>
                 {slot.minutes} min

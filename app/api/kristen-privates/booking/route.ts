@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   appendRows,
   bookingRowsForCode,
+  contactDiffers,
   derive,
   getRateInfo,
   lastMove,
@@ -68,6 +69,7 @@ export async function GET(request: Request) {
       surname: contactRow.surname,
       phone: contactRow.phone,
       email: contactRow.email,
+      people: contactRow.people,
       slots: sortSlotIds(active.map((r) => r.slotId)).map((id) => toSlot(active.find((r) => r.slotId === id)!)),
       cancelledByOrganiser: cancelledByOrganiser.map(toSlot),
       rate,
@@ -145,13 +147,13 @@ export async function PUT(request: Request) {
     );
     await Promise.all(
       keep
-        .filter((r) => r.firstName !== contact.firstName || r.surname !== contact.surname || r.phone !== contact.phone || r.email !== contact.email)
+        .filter((r) => contactDiffers(r, contact))
         .map((r) => setContact(r.rowNumber, contact))
     );
 
     logInfo("kristen_privates_edit", "Edited", { code, add, remove: remove.map((r) => r.slotId) }).catch(console.error);
     const contactChanged = mine.some(
-      (r) => r.firstName !== contact.firstName || r.surname !== contact.surname || r.phone !== contact.phone || r.email !== contact.email
+      (r) => contactDiffers(r, contact)
     );
     const changes = [
       ...add.map((p) => `Added ${slotLabel(p.id, p.minutes)}`),

@@ -119,6 +119,7 @@ export default function BookingClient() {
                   <li key={p.id}>• {slotLabel(p.id, p.minutes)}</li>
                 ))}
               </ul>
+              {contact.people > 1 && <p className="text-sm mt-2">👥 For {contact.people} people</p>}
               <p className="text-sm mt-3 text-text-dark/70">
                 <PriceLine lessons={done.picks.length} rate={rate} minutes={done.picks.map((p) => p.minutes)} />
               </p>

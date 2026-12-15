@@ -53,7 +53,7 @@ export const KRISTEN_PRIVATES_TAB = process.env.KRISTEN_PRIVATES_SHEET_TAB ?? "K
 function getSheetId(): string {
   return process.env.SHEET_ID_KRISTEN_PRIVATES?.trim() || getKristenIntensiveSheetId();
 }
-const RANGE = `'${KRISTEN_PRIVATES_TAB}'!A:N`;
+const RANGE = `'${KRISTEN_PRIVATES_TAB}'!A:O`;
 const HEADERS = [
   "Created At",
   "Code",
@@ -69,6 +69,7 @@ const HEADERS = [
   "Updated At",
   "Location",
   "Notes",
+  "People",
 ];
 
 export type EntryType = "booking" | "break" | "open" | "venue" | "settings";
@@ -91,6 +92,7 @@ export type Entry = {
   notes: string;
   slotId: string;
   minutes: number; // lesson length (End − Start); 45 if End is missing
+  people: number; // how many people share the lesson (1–4); 1 if blank
 };
 
 function nowStamp(): string {
@@ -101,7 +103,16 @@ let tabReady = false;
 async function ensureTab() {
   if (tabReady) return;
   await ensureSheetTab(getSheetId(), KRISTEN_PRIVATES_TAB, HEADERS);
+  // Tabs made before the People column existed: make sure its header is there.
+  await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!O1`, [["People"]]);
   tabReady = true;
+}
+
+export const MAX_PEOPLE = 4;
+
+function parsePeopleCell(v: string): number {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n >= 1 && n <= MAX_PEOPLE ? n : 1;
 }
 
 function lessonMinutes(start: string, end: string): number {
@@ -138,6 +149,7 @@ export async function loadEntries(): Promise<Entry[]> {
       notes: cell(13),
       slotId: `${dateKey}_${start}`,
       minutes: lessonMinutes(start, cell(5)),
+      people: parsePeopleCell(cell(14)),
     });
   });
   return out;
@@ -270,6 +282,7 @@ type NewRow = {
   email?: string;
   location?: string;
   notes?: string;
+  people?: number;
 };
 
 export async function appendRows(rows: NewRow[]) {
@@ -294,6 +307,7 @@ export async function appendRows(rows: NewRow[]) {
       t,
       r.location ?? "",
       r.notes ?? "",
+      r.type === "booking" ? String(r.people ?? 1) : "",
     ])
   );
 }
@@ -308,13 +322,16 @@ export async function setLocation(rowNumber: number, location: string) {
   await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!M${rowNumber}`, [[location]]);
 }
 
-export async function setContact(
-  rowNumber: number,
-  c: { firstName: string; surname: string; phone: string; email: string }
-) {
+export async function setContact(rowNumber: number, c: Contact) {
   await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!G${rowNumber}:J${rowNumber}`, [
     [c.firstName, c.surname, c.phone, c.email],
   ]);
+  await updateSheetValues(getSheetId(), `'${KRISTEN_PRIVATES_TAB}'!O${rowNumber}`, [[String(c.people)]]);
+}
+
+/** True if a stored booking row differs from the submitted contact details. */
+export function contactDiffers(r: Entry, c: Contact): boolean {
+  return r.firstName !== c.firstName || r.surname !== c.surname || r.phone !== c.phone || r.email !== c.email || r.people !== c.people;
 }
 
 export async function setTimes(rowNumber: number, dateKey: string, start: string, end: string) {
@@ -341,7 +358,7 @@ export function generateCode(existing: Set<string>): string {
 
 // ── Input validation ──────────────────────────────────────────────────────
 
-export type Contact = { firstName: string; surname: string; phone: string; email: string };
+export type Contact = { firstName: string; surname: string; phone: string; email: string; people: number };
 
 export function parseContact(
   data: Record<string, unknown>,
@@ -362,7 +379,11 @@ export function parseContact(
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { error: "That email address doesn't look right." };
   }
-  return { firstName, surname, phone, email };
+  const people = data.people === undefined || data.people === "" ? 1 : Math.round(Number(data.people));
+  if (!Number.isFinite(people) || people < 1 || people > MAX_PEOPLE) {
+    return { error: `A lesson can be for 1 to ${MAX_PEOPLE} people.` };
+  }
+  return { firstName, surname, phone, email, people };
 }
 
 
@@ -462,6 +483,7 @@ export async function buildSchedule(role: ActorRole) {
             surname: b.surname,
             phone: b.phone,
             email: b.email,
+            people: b.people,
             location: b.location,
             notes: b.notes,
           }

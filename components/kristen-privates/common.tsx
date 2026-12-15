@@ -12,8 +12,8 @@ import {
 } from '@/lib/kristenPrivates/shared';
 import { ACCENT } from './SlotPicker';
 
-export type Contact = { firstName: string; surname: string; phone: string; email: string };
-export const emptyContact: Contact = { firstName: '', surname: '', phone: '', email: '' };
+export type Contact = { firstName: string; surname: string; phone: string; email: string; people: number };
+export const emptyContact: Contact = { firstName: '', surname: '', phone: '', email: '', people: 1 };
 
 export function useAvailability(code?: string) {
   const [avail, setAvail] = useState<PublicAvailability | null>(null);
@@ -58,9 +58,31 @@ export function ContactFields({
   onChange: (c: Contact) => void;
   requireEmail?: boolean;
 }) {
-  const set = (k: keyof Contact) => (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...value, [k]: e.target.value });
+  const set = (k: 'firstName' | 'surname' | 'phone' | 'email') => (e: React.ChangeEvent<HTMLInputElement>) =>
+    onChange({ ...value, [k]: e.target.value });
   return (
     <div className="space-y-4">
+      <div>
+        <label className="block text-sm font-semibold mb-1">How many people? *</label>
+        <div className="inline-flex rounded-lg border-2 border-text-dark/15 overflow-hidden" role="group" aria-label="Number of people">
+          {[1, 2, 3, 4].map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => onChange({ ...value, people: n })}
+              aria-pressed={value.people === n}
+              className="px-5 py-2.5 font-semibold text-sm border-r-2 border-text-dark/10 last:border-r-0"
+              style={value.people === n ? { backgroundColor: ACCENT, color: 'white' } : { backgroundColor: 'white' }}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-text-dark/55 mt-1">
+          Sharing with friends? Up to 4 people can share a lesson; the price is per lesson, so you can split it. We only need
+          your details.
+        </p>
+      </div>
       <div className="grid sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-semibold mb-1">First name *</label>

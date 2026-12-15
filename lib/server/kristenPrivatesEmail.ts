@@ -88,6 +88,7 @@ function render(
   const textLines: string[] = [`Hi ${name},`, "", intro];
   if (changes.length) textLines.push("", ...changes.map((c) => `• ${c}`));
   textLines.push("", `Booking code: ${code}`);
+  if (contact.people > 1) textLines.push(`Booked for ${contact.people} people`);
   if (n) {
     textLines.push("", "Your lessons:");
     for (const [dateKey, rows] of byDay) {
@@ -152,6 +153,7 @@ function render(
         <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#888">Booking code</div>
         <div style="font-family:Menlo,Consolas,monospace;font-size:26px;font-weight:700;color:${ACCENT};letter-spacing:2px">${code}</div>
       </div>
+      ${contact.people > 1 ? `<p style="font-size:14px;margin:0 0 14px">👥 Booked for <strong>${contact.people} people</strong> (the price is per lesson, so share it however you like).</p>` : ""}
       ${lessonsHtml}
     </div>
     <p style="font-size:12px;color:#888;text-align:center;margin:14px 0 0">Questions? Just reply to this email.<br/>WCS Cape Town</p>
