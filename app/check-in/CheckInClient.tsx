@@ -21,6 +21,11 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import KristenIntensivePanel from "./KristenIntensivePanel";
+import {
+  KRISTEN_INTENSIVE_CHECKIN_EVENT,
+  KRISTEN_INTENSIVE_DATE_ISO,
+} from "@/lib/kristenIntensiveCheckin";
 
 type Member = {
   member_id: number;
@@ -109,6 +114,7 @@ const CHECKIN_EVENT_OPTIONS = [
   "Thursday Pinelands",
   "Strictly Social",
   "Bootcamp",
+  KRISTEN_INTENSIVE_CHECKIN_EVENT,
 ] as const;
 
 type CheckinEvent = (typeof CHECKIN_EVENT_OPTIONS)[number];
@@ -170,6 +176,7 @@ function weekdayZa(dateISO: string): string {
 }
 
 function defaultEventForDateISO(dateISO: string): CheckinEvent {
+  if (dateISO === KRISTEN_INTENSIVE_DATE_ISO) return KRISTEN_INTENSIVE_CHECKIN_EVENT;
   const weekday = weekdayZa(dateISO);
   switch (weekday) {
     case "Monday":
@@ -813,7 +820,9 @@ export default function CheckInClient({
   const handleEventChange = useCallback((nextEvent: CheckinEvent) => {
     setSelectedEvent(nextEvent);
     setSelectedDateISO((currentDateISO) =>
-      mostRecentDateForWeekday(weekdayForEvent(nextEvent), currentDateISO)
+      nextEvent === KRISTEN_INTENSIVE_CHECKIN_EVENT
+        ? KRISTEN_INTENSIVE_DATE_ISO
+        : mostRecentDateForWeekday(weekdayForEvent(nextEvent), currentDateISO)
     );
   }, []);
 
@@ -967,6 +976,7 @@ export default function CheckInClient({
   const isBootcampMode = selectedEvent === "Bootcamp";
   const isThursdayEvent = selectedEvent.startsWith("Thursday");
   const isStrictlySocialEvent = selectedEvent === "Strictly Social";
+  const isIntensiveEvent = selectedEvent === KRISTEN_INTENSIVE_CHECKIN_EVENT;
   const isSelectedLevel2 = useMemo(() => {
     if (!selected) return false;
     return isLevel2Member(selected.level);
@@ -2360,7 +2370,9 @@ export default function CheckInClient({
           </div>
         )}
 
-        {!selected && (
+        {isIntensiveEvent && <KristenIntensivePanel />}
+
+        {!selected && !isIntensiveEvent && (
           <div className="bg-white/60 rounded-2xl border border-text-dark/10 p-5 mb-4">
             <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
               <div className="flex gap-3 flex-wrap">

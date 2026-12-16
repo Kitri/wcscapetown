@@ -28,13 +28,18 @@ export async function sendEmailDetailed(opts: {
   from?: string;
   replyTo?: string;
   source: string; // for logs
+  idempotencyKey?: string; // Resend ignores a repeat with the same key for 24h
 }): Promise<SendResult> {
   const key = process.env.RESEND_API_KEY;
   if (!key) return { ok: false, error: "RESEND_API_KEY isn't set on this deployment. Add it in Vercel, then redeploy." };
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+        ...(opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : {}),
+      },
       body: JSON.stringify({
         from: opts.from ?? DEFAULT_FROM,
         to: [opts.to],
