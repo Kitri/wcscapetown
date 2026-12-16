@@ -85,3 +85,5 @@ share-env
 
 # Original iPhone audition videos (too big for git; the .mp4 versions are served)
 public/images/routine/*.mov
+
+*_context.md
