@@ -47,8 +47,11 @@ export async function POST(request: Request) {
       if (!EMAIL_REGEX.test(to)) {
         return NextResponse.json({ error: "Enter one valid test email address" }, { status: 400 });
       }
-      // Preview a shared-address greeting if there is one.
-      const sample = recipients.find((r) => r.names.length > 1) ?? recipients[0];
+      // Greet the tester by name if they are on the list, else preview a shared-address greeting.
+      const sample =
+        recipients.find((r) => r.email === to.toLowerCase()) ??
+        recipients.find((r) => r.names.length > 1) ??
+        recipients[0];
       const result = await sendAnnouncement({ to, names: sample?.names ?? [], subject, message, test: true });
       return result.ok
         ? NextResponse.json({ sent: 1, failed: [] })
